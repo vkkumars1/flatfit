@@ -1,0 +1,16 @@
+# Dependencies and builds
+node_modules/
+.next/
+dist/
+coverage/
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+!.env.local.example
+
+# Local and editor files
+.DS_Store
+.vercel/
+*.log
