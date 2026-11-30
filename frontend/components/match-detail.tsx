@@ -7,7 +7,17 @@
 
 import { Avatar } from '@/components/avatar'
 import { FlatmateCelebration } from '@/components/flatmate-celebration'
-import { AnimatePresence, motion } from 'framer-motion'
+import { ConfirmSheet, TypingDots } from '@/components/ui/motion-kit'
+import { haptic, pop, rise, spring, stagger } from '@/lib/motion'
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+  type Variants,
+} from 'framer-motion'
 import { ArrowLeft, Ban, Check, ChevronDown, Info, Send, ShieldCheck, Sparkles, Video, X } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -50,19 +60,54 @@ type Message = { id: string; senderId: string; text: string; createdAt: string }
 const icebreakers = ['What time do you sleep?', 'Do you cook?', 'Weekend guests okay?']
 // House rules the two people can agree on in the Agreement tab.
 const rules = ['Guests', 'Quiet hours', 'Dishes', 'Bills', 'Cleaning', 'Smoking', 'Pets']
+// The tabs in the order they appear, so we know which way to slide when switching.
+const tabs = ['Chat', 'Compatibility', 'Agreement'] as const
+
+// Plain fade, used instead of moving things when the user asks for reduced motion.
+const fade: Variants = { hidden: { opacity: 0 }, show: { opacity: 1 } }
+
+// Tab content slides in from the side the user is moving toward. 1 = right, -1 = left.
+const tabSlide: Variants = {
+  enter: (direction: number) => ({ opacity: 0, x: direction * 28 }),
+  center: { opacity: 1, x: 0, transition: spring.soft },
+  exit: (direction: number) => ({ opacity: 0, x: direction * -28, transition: { duration: 0.14 } }),
+}
 
 /**
- * Circle that fills up to the compatibility score, drawn with a conic gradient.
+ * Circle that fills up to the compatibility score. The ring and the number count up together from 0.
  */
 function ScoreRing({ score }: { score: number }) {
+  const reduce = useReducedMotion()
+  // One number drives both the ring and the text, so they always match.
+  const value = useMotionValue(0)
+  const shown = useTransform(value, (latest) => Math.round(latest))
+  const fill = useTransform(value, (latest) => Math.min(Math.max(latest, 0), 100) / 100)
+  // Count up to the score when it loads. With reduced motion, jump straight to it.
+  useEffect(() => {
+    if (reduce) {
+      value.set(score)
+      return
+    }
+    const controls = animate(value, score, { duration: 1.2, ease: [0.22, 1, 0.36, 1] })
+    return () => controls.stop()
+  }, [score, reduce, value])
   return (
-    <div
-      className="relative mx-auto flex size-44 items-center justify-center rounded-full"
-      style={{ background: `conic-gradient(#ff4d2e ${score * 3.6}deg, #ded8ce 0deg)` }}
-    >
-      <div className="flex size-32 items-center justify-center rounded-full bg-[#f4efe6]">
-        <div className="text-center">
-          <span className="font-display text-5xl leading-none">{score}</span>
+    <div className="relative mx-auto flex size-44 items-center justify-center rounded-full">
+      <svg viewBox="0 0 100 100" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+        <circle cx="50" cy="50" r="43" fill="none" stroke="#ded8ce" strokeWidth="14" />
+        <motion.circle
+          cx="50"
+          cy="50"
+          r="43"
+          fill="none"
+          stroke="#ff4d2e"
+          strokeWidth="14"
+          style={{ pathLength: fill }}
+        />
+      </svg>
+      <div className="relative flex size-32 items-center justify-center rounded-full bg-[#f4efe6]">
+        <div className="text-center" aria-label={`${score}% compatible`}>
+          <motion.span className="font-display text-5xl leading-none">{shown}</motion.span>
           <span className="font-mono text-xl">%</span>
           <p className="font-mono text-[9px] font-bold uppercase tracking-widest">compatible</p>
         </div>
@@ -82,7 +127,18 @@ function ChatTab({ matchId, name }: { matchId: string; name: string }) {
   const [read, setRead] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  // Ids of the messages that came with the first load. These show up at once instead of animating.
+  const [historyIds, setHistoryIds] = useState<Set<string>>(() => new Set())
+  // Goes up by one on every send, which replays the paper plane "fly" on the send button.
+  const [flights, setFlights] = useState(0)
+  const reduce = useReducedMotion()
   const currentUserId = useAuthStore((state) => state.user?.id)
+  // My newest message. Only this one shows the Sent or Read label, like most messaging apps.
+  const lastMineId = useMemo(
+    // A plain backwards loop instead of findLast, which older phones (before 2022) do not support.
+    () => [...messages].reverse().find((item) => item.senderId === currentUserId)?.id,
+    [messages, currentUserId],
+  )
 
   // Load the conversation and subscribe to live chat events.
   // The listeners are removed when the match changes or the tab closes.
@@ -94,6 +150,8 @@ function ChatTab({ matchId, name }: { matchId: string; name: string }) {
     // and let the sender know we read it.
     const onMessage = (message: Message & { matchId?: string }) => {
       if (message.matchId !== matchId) return
+      // A small buzz when the other person writes to us.
+      if (message.senderId !== currentUserId) haptic(10)
       setMessages((current) =>
         current.some((item) => item.id === message.id) ? current : [...current, message],
       )
@@ -113,7 +171,10 @@ function ChatTab({ matchId, name }: { matchId: string; name: string }) {
 
     void getMessages(matchId)
       .then((items) => {
-        if (active) setMessages(items as Message[])
+        if (active) {
+          setHistoryIds(new Set((items as Message[]).map((item) => item.id)))
+          setMessages(items as Message[])
+        }
         socket.emit('read', { matchId })
       })
       .catch(() => {
@@ -136,6 +197,8 @@ function ChatTab({ matchId, name }: { matchId: string; name: string }) {
   async function submit(value = text) {
     const parsed = chatSchema.safeParse(value)
     if (!parsed.success || sending) return
+    haptic(8)
+    setFlights((count) => count + 1)
     setSending(true)
     setError('')
     try {
@@ -160,34 +223,34 @@ function ChatTab({ matchId, name }: { matchId: string; name: string }) {
           className="max-h-[65vh] min-h-[360px] flex-1 space-y-4 overflow-y-auto p-4 md:p-6"
           aria-live="polite"
         >
-          {messages.map((message) => (
-            <motion.div
-              key={message.id}
-              initial={{ opacity: 0, y: 10, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0 }}
-              className={`flex ${message.senderId === currentUserId ? 'justify-end' : 'justify-start'}`}
-            >
-              <p
-                className={`max-w-[80%] border-2 border-[#111] px-4 py-3 text-sm ${message.senderId === currentUserId ? 'bg-[#c8ff3d]' : 'bg-[#f4efe6]'}`}
-              >
-                {message.text}
-              </p>
-              {message.senderId === currentUserId && (
-                <span
-                  className="ml-2 self-end font-mono text-[9px] text-[#111]/50"
-                  aria-label={read ? 'Read' : 'Sent'}
+          {messages.map((message) => {
+            const mine = message.senderId === currentUserId
+            return (
+              <div key={message.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                {/* The bubble springs out of its tail corner. Messages from the first load just appear. */}
+                <motion.p
+                  initial={
+                    historyIds.has(message.id)
+                      ? false
+                      : reduce
+                        ? { opacity: 0 }
+                        : { opacity: 0, x: mine ? 28 : -28, y: 10, scale: 0.85 }
+                  }
+                  animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                  transition={spring.bouncy}
+                  style={{ originX: mine ? 1 : 0, originY: 1 }}
+                  className={`max-w-[80%] break-words rounded-2xl border-2 border-[#111] px-4 py-3 text-sm shadow-[2px_2px_0_#111] ${mine ? 'rounded-br-md bg-[#c8ff3d]' : 'rounded-bl-md bg-[#f4efe6]'}`}
                 >
-                  {read ? 'Read' : 'Sent'}
-                </span>
-              )}
-            </motion.div>
-          ))}
-          {/* Typing hint */}
-          {typing && (
-            <p className="font-mono text-xs text-[#111]/60" role="status">
-              {name} is typing…
-            </p>
-          )}
+                  {message.text}
+                </motion.p>
+                {message.id === lastMineId && <ReadReceipt read={read} />}
+              </div>
+            )
+          })}
+          {/* Typing hint: three bouncing dots that pop in and out */}
+          <AnimatePresence>
+            {typing && <TypingDots key="typing" label={`${name} is typing`} />}
+          </AnimatePresence>
         </div>
         {/* Composer: icebreakers, message input and send button */}
         <div className="border-t-2 border-[#111] p-4">
@@ -210,31 +273,52 @@ function ChatTab({ matchId, name }: { matchId: string; name: string }) {
             }}
             className="flex gap-2"
           >
-            <input
-              value={text}
-              onChange={(event) => {
-                setText(event.target.value)
-                // Tell the other person we are typing.
-                if (event.target.value.trim()) getSocket().emit('typing', { matchId })
-              }}
-              onKeyDown={(event) => {
-                // Ignore Enter while an input method (for example a Hindi or Japanese keyboard)
-                // is still composing text, so we don't send half a word.
-                if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229))
-                  event.preventDefault()
-              }}
-              aria-label="Message"
-              className="min-w-0 flex-1 border-2 border-[#111] bg-[#f4efe6] px-3 py-3 text-sm outline-none transition focus:ring-2 focus:ring-[#ff4d2e]"
-              placeholder={`Message ${name}`}
-            />
-            <button
+            {/* The glow behind the input fades in while the input has focus. */}
+            <div className="group relative min-w-0 flex-1">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-1 bg-[#c8ff3d] opacity-0 blur-md transition-opacity duration-300 group-focus-within:opacity-80"
+              />
+              <input
+                value={text}
+                onChange={(event) => {
+                  setText(event.target.value)
+                  // Tell the other person we are typing.
+                  if (event.target.value.trim()) getSocket().emit('typing', { matchId })
+                }}
+                onKeyDown={(event) => {
+                  // Ignore Enter while an input method (for example a Hindi or Japanese keyboard)
+                  // is still composing text, so we don't send half a word.
+                  if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229))
+                    event.preventDefault()
+                }}
+                aria-label="Message"
+                className="relative w-full border-2 border-[#111] bg-[#f4efe6] px-3 py-3 text-sm outline-none transition focus:ring-2 focus:ring-[#ff4d2e]"
+                placeholder={`Message ${name}`}
+              />
+            </div>
+            {/* Send button: squashes when pressed, and the icon flies off and comes back on each send. */}
+            <motion.button
               type="submit"
               disabled={sending || !text.trim()}
               aria-label="Send message"
-              className="grid size-12 shrink-0 place-items-center border-2 border-[#111] bg-[#ff4d2e] text-white shadow-[3px_3px_0_#111] transition hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-none disabled:cursor-not-allowed disabled:opacity-50"
+              whileTap={reduce ? undefined : { scaleX: 1.08, scaleY: 0.86 }}
+              transition={spring.snappy}
+              className="grid size-12 shrink-0 place-items-center overflow-hidden border-2 border-[#111] bg-[#ff4d2e] text-white shadow-[3px_3px_0_#111] transition-[translate,box-shadow,opacity] hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-none disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Send size={18} />
-            </button>
+              <motion.span
+                key={flights}
+                className="grid place-items-center"
+                animate={
+                  flights && !reduce
+                    ? { x: [0, 26, -26, 0], y: [0, -26, 26, 0], opacity: [1, 0, 0, 1] }
+                    : undefined
+                }
+                transition={{ duration: 0.5, times: [0, 0.4, 0.41, 1], ease: 'easeOut' }}
+              >
+                <Send size={18} />
+              </motion.span>
+            </motion.button>
           </form>
           {error && (
             <p className="mt-3 text-sm font-medium text-[#c53030]" role="alert">
@@ -246,6 +330,44 @@ function ChatTab({ matchId, name }: { matchId: string; name: string }) {
       {/* Side card with meetup tips */}
       <MeetupCard />
     </div>
+  )
+}
+
+/**
+ * The small "Sent" or "Read" label under my newest message.
+ * It crossfades when the state changes, and "Read" draws a little check mark.
+ */
+function ReadReceipt({ read }: { read: boolean }) {
+  return (
+    <span className="mt-1 h-4 font-mono text-[9px] text-[#111]/50" role="status">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={read ? 'read' : 'sent'}
+          className="inline-flex items-center gap-1"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.18 }}
+        >
+          {read && (
+            <svg viewBox="0 0 12 12" className="size-3 text-[#2fa36b]" aria-hidden="true">
+              <motion.path
+                d="M2 6.5 5 9.5 10 3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                initial={{ pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: 0.35, delay: 0.1, ease: 'easeOut' }}
+              />
+            </svg>
+          )}
+          {read ? 'Read' : 'Sent'}
+        </motion.span>
+      </AnimatePresence>
+    </span>
   )
 }
 
@@ -289,6 +411,7 @@ function MeetupCard() {
  */
 function CompatibilityTab({ matchId }: { matchId: string }) {
   const [data, setData] = useState<any>(null)
+  const reduce = useReducedMotion()
   // Load the compatibility data for this match.
   useEffect(() => {
     getCompatibility(matchId).then(setData)
@@ -320,44 +443,69 @@ function CompatibilityTab({ matchId }: { matchId: string }) {
             Breakdown
           </p>
           <div className="mt-5 space-y-4">
-            {breakdown.map((item: any) => (
+            {breakdown.map((item: any, index: number) => (
               <div key={item.label}>
                 <div className="flex justify-between font-mono text-[10px] font-bold uppercase">
                   <span>{item.label}</span>
                   <span>{percentage(item.score)}%</span>
                 </div>
                 <div className="mt-2 h-3 border-2 border-[#111] bg-[#f4efe6]">
+                  {/* The bar grows from the left, one after another. */}
                   <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${percentage(item.score)}%` }}
-                    className="h-full bg-[#ff4d2e]"
+                    initial={reduce ? false : { scaleX: 0 }}
+                    animate={{ scaleX: percentage(item.score) / 100 }}
+                    transition={{ ...spring.soft, delay: 0.15 + index * 0.08 }}
+                    style={{ originX: 0 }}
+                    className="h-full w-full bg-[#ff4d2e]"
                   />
                 </div>
               </div>
             ))}
           </div>
         </div>
-        {/* Why you match, and what is worth discussing */}
+        {/* Why you match, and what is worth discussing. The reasons pop in one by one. */}
         <div className="grid gap-4 md:grid-cols-2">
           <div className="border-2 border-[#111] bg-[#c8ff3d] p-5">
             <h3 className="font-display text-3xl">Why you match</h3>
-            <ul className="mt-4 space-y-2 font-mono text-[10px] font-bold uppercase">
+            <motion.ul
+              className="mt-4 space-y-2 font-mono text-[10px] font-bold uppercase"
+              variants={stagger(0.07, 0.3)}
+              initial="hidden"
+              animate="show"
+            >
               {good.length ? (
-                good.map((reason: string) => <li key={reason}>+ {reason}</li>)
+                good.map((reason: string) => (
+                  <motion.li key={reason} variants={reduce ? fade : pop} style={{ originX: 0 }}>
+                    + {reason}
+                  </motion.li>
+                ))
               ) : (
-                <li>+ Your profiles have a shared starting point</li>
+                <motion.li variants={reduce ? fade : pop} style={{ originX: 0 }}>
+                  + Your profiles have a shared starting point
+                </motion.li>
               )}
-            </ul>
+            </motion.ul>
           </div>
           <div className="border-2 border-[#111] bg-[#ff8e7b] p-5">
             <h3 className="font-display text-3xl">Worth discussing</h3>
-            <ul className="mt-4 space-y-2 font-mono text-[10px] font-bold uppercase">
+            <motion.ul
+              className="mt-4 space-y-2 font-mono text-[10px] font-bold uppercase"
+              variants={stagger(0.07, 0.3)}
+              initial="hidden"
+              animate="show"
+            >
               {bad.length ? (
-                bad.map((reason: string) => <li key={reason}>- {reason}</li>)
+                bad.map((reason: string) => (
+                  <motion.li key={reason} variants={reduce ? fade : pop} style={{ originX: 0 }}>
+                    - {reason}
+                  </motion.li>
+                ))
               ) : (
-                <li>- Keep talking through your house preferences</li>
+                <motion.li variants={reduce ? fade : pop} style={{ originX: 0 }}>
+                  - Keep talking through your house preferences
+                </motion.li>
               )}
-            </ul>
+            </motion.ul>
           </div>
         </div>
       </div>
@@ -384,6 +532,7 @@ function AgreementTab({
   const me = useAuthStore((state) => state.user)
   const currentUserId = me?.id
   const [saveError, setSaveError] = useState('')
+  const reduce = useReducedMotion()
   // The backend stores the two people as A and B, sorted by user id. Work out which one we are.
   const isA = Boolean(currentUserId && currentUserId < otherUserId)
   const accepted = Boolean(agreement && (isA ? agreement.acceptedByA : agreement.acceptedByB))
@@ -445,26 +594,47 @@ function AgreementTab({
         </div>
         {/* Rule list. Tap a rule to switch between agreed and discuss */}
         <div className="mt-8 space-y-2">
-          {rules.map((rule) => (
-            <button
-              key={rule}
-              onClick={() => toggle(rule)}
-              className={`flex w-full items-center justify-between border-2 border-[#111] p-4 text-left transition ${selected.includes(rule) ? 'bg-[#c8ff3d]' : 'bg-[#f4efe6]'}`}
-            >
-              <span className="font-mono text-[10px] font-bold uppercase">{rule}</span>
-              <span className="flex items-center gap-2 text-xs">
-                {selected.includes(rule) ? 'Agreed' : 'Discuss'} <ChevronDown size={15} />
-              </span>
-            </button>
-          ))}
+          {rules.map((rule) => {
+            const agreed = selected.includes(rule)
+            return (
+              // The row presses in when tapped, and gives a small pop when it turns to Agreed.
+              <motion.button
+                key={rule}
+                onClick={() => toggle(rule)}
+                whileTap={reduce ? undefined : { scale: 0.97 }}
+                animate={reduce ? undefined : { scale: agreed ? [0.97, 1.03, 1] : 1 }}
+                transition={spring.snappy}
+                className={`flex w-full items-center justify-between border-2 border-[#111] p-4 text-left transition-colors ${agreed ? 'bg-[#c8ff3d]' : 'bg-[#f4efe6]'}`}
+              >
+                <span className="font-mono text-[10px] font-bold uppercase">{rule}</span>
+                <span className="flex items-center gap-2 overflow-hidden text-xs">
+                  {/* The label slides up out of the way and the new one slides in. */}
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={agreed ? 'agreed' : 'discuss'}
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={reduce ? { opacity: 0 } : { opacity: 0, y: -12 }}
+                      transition={{ duration: 0.16 }}
+                    >
+                      {agreed ? 'Agreed' : 'Discuss'}
+                    </motion.span>
+                  </AnimatePresence>
+                  <ChevronDown size={15} />
+                </span>
+              </motion.button>
+            )
+          })}
         </div>
-        {/* Save and accept button */}
-        <button
+        {/* Save and accept button. It squashes a little when pressed. */}
+        <motion.button
           onClick={() => void accept()}
+          whileTap={reduce ? undefined : { scaleX: 1.02, scaleY: 0.9, y: 2 }}
+          transition={spring.snappy}
           className="mt-6 w-full border-2 border-[#111] bg-[#ff4d2e] py-4 font-mono text-[10px] font-black uppercase tracking-widest text-white shadow-[4px_4px_0_#111]"
         >
           Save and accept
-        </button>
+        </motion.button>
         {saveError && (
           <p role="alert" className="mt-3 text-sm text-[#d92d20]">
             {saveError}
@@ -510,8 +680,9 @@ function AgreementTab({
         </div>
         {accepted && (
           <motion.div
-            initial={{ pathLength: 0 }}
-            animate={{ pathLength: 1 }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={spring.soft}
             className="mt-6 border-t-2 border-[#111] pt-5 text-center font-display text-3xl italic"
           >
             Your part is signed.
@@ -529,9 +700,14 @@ function AgreementTab({
 export function MatchDetail({ matchId }: { matchId: string }) {
   const [match, setMatch] = useState<Match | null>(null)
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'Chat' | 'Compatibility' | 'Agreement'>('Chat')
+  const [tab, setTab] = useState<(typeof tabs)[number]>('Chat')
+  // Which way the tab content slides: 1 when moving right, -1 when moving left.
+  const [tabDirection, setTabDirection] = useState(1)
   const [ended, setEnded] = useState(false)
   const [blocking, setBlocking] = useState(false)
+  // True while the "Block this person?" sheet is open.
+  const [confirmBlock, setConfirmBlock] = useState(false)
+  const reduce = useReducedMotion()
   const router = useRouter()
   const otherId = match?.otherUser.id
   // If either person blocks, the chat closes right away on both phones.
@@ -547,16 +723,9 @@ export function MatchDetail({ matchId }: { matchId: string }) {
       socket.off('blocked', onBlocked)
     }
   }, [otherId])
-  // Ask for confirmation, block the other person, then go back to the matches list.
+  // Runs after the user confirms in the sheet: block the other person, then go back to the matches list.
   async function block() {
-    if (
-      !match ||
-      blocking ||
-      !window.confirm(
-        `Block ${match.otherUser.name}? They won't be able to see or message you. You can unblock from your profile.`,
-      )
-    )
-      return
+    if (!match || blocking) return
     setBlocking(true)
     try {
       await blockUser(match.otherUser.id)
@@ -584,10 +753,17 @@ export function MatchDetail({ matchId }: { matchId: string }) {
   }, [matchId])
   // Shown after a block closed the conversation. This early return comes after every hook on purpose,
   // because React needs the same hooks to run in the same order on every render.
+  // The card swings shut from the top like a door closing, then settles.
   if (ended)
     return (
       <main className="mx-auto min-h-screen max-w-3xl px-5 py-24 text-center">
-        <div className="mx-auto max-w-md border-2 border-[#111] bg-[#f4efe6] p-10 shadow-[8px_8px_0_#111]">
+        <motion.div
+          initial={reduce ? { opacity: 0 } : { opacity: 0, scaleY: 0.55, y: -16 }}
+          animate={{ opacity: 1, scaleY: 1, y: 0 }}
+          transition={spring.soft}
+          style={{ originY: 0 }}
+          className="mx-auto max-w-md border-2 border-[#111] bg-[#f4efe6] p-10 shadow-[8px_8px_0_#111]"
+        >
           <p className="font-mono text-[10px] font-bold uppercase tracking-widest">Conversation closed</p>
           <h1 className="mt-4 font-display text-5xl leading-none">This chat is no longer available.</h1>
           <Link
@@ -596,7 +772,7 @@ export function MatchDetail({ matchId }: { matchId: string }) {
           >
             Back to matches
           </Link>
-        </div>
+        </motion.div>
       </main>
     )
   // Loading state.
@@ -639,17 +815,24 @@ export function MatchDetail({ matchId }: { matchId: string }) {
       >
         <ArrowLeft size={16} /> All matches
       </Link>
-      {/* Header: avatar, name, score and Block button */}
-      <div className="mt-8 flex flex-wrap items-end justify-between gap-5 border-b-2 border-[#111] pb-6">
-        <div className="flex items-center gap-4">
-          <Avatar
-            src={match.otherUser.avatar}
-            seed={match.otherUser.id}
-            gender={match.otherUser.gender}
-            name={match.otherUser.name}
-            className="size-20 rounded-2xl border-2 border-[#111] bg-[#c8ff3d]"
-          />
-          <div>
+      {/* Header: avatar, name, score and Block button. The avatar and name rise in one after the other. */}
+      <motion.div
+        className="mt-8 flex flex-wrap items-end justify-between gap-5 border-b-2 border-[#111] pb-6"
+        variants={stagger(0.08)}
+        initial="hidden"
+        animate="show"
+      >
+        <div className="flex min-w-0 items-center gap-4">
+          <motion.div variants={reduce ? fade : rise} className="shrink-0">
+            <Avatar
+              src={match.otherUser.avatar}
+              seed={match.otherUser.id}
+              gender={match.otherUser.gender}
+              name={match.otherUser.name}
+              className="size-20 rounded-2xl border-2 border-[#111] bg-[#c8ff3d]"
+            />
+          </motion.div>
+          <motion.div variants={reduce ? fade : rise} className="min-w-0">
             <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#ff4d2e]">
               {match.otherUser.occupation} / {match.otherUser.city}
             </p>
@@ -657,43 +840,72 @@ export function MatchDetail({ matchId }: { matchId: string }) {
               {match.otherUser.name}
               <span className="text-[#ff4d2e]">.</span>
             </h1>
-          </div>
+          </motion.div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 border-2 border-[#111] bg-[#c8ff3d] px-4 py-3 font-mono text-[10px] font-black uppercase">
+          {/* The match badge pops in last. */}
+          <motion.div
+            variants={reduce ? fade : pop}
+            className="flex items-center gap-2 border-2 border-[#111] bg-[#c8ff3d] px-4 py-3 font-mono text-[10px] font-black uppercase"
+          >
             <Sparkles size={16} /> {match.score}% match
-          </div>
+          </motion.div>
           <button
             type="button"
-            onClick={() => void block()}
+            onClick={() => setConfirmBlock(true)}
             disabled={blocking}
             className="flex items-center gap-2 border-2 border-[#111] bg-white px-4 py-3 font-mono text-[10px] font-black uppercase transition hover:bg-[#111] hover:text-white disabled:opacity-50"
           >
             <Ban size={15} /> {blocking ? 'Blocking…' : 'Block'}
           </button>
         </div>
-      </div>
-      {/* Tabs */}
+      </motion.div>
+      {/* Asks "are you sure?" before blocking. Cancel is ignored while the block is running. */}
+      <ConfirmSheet
+        open={confirmBlock}
+        title={`Block ${match.otherUser.name.split(' ')[0]}?`}
+        body="They won't be able to see or message you. You can unblock anytime from your profile."
+        confirmLabel="Block"
+        busyLabel="Blocking…"
+        busy={blocking}
+        tone="danger"
+        onConfirm={() => void block()}
+        onCancel={() => {
+          if (!blocking) setConfirmBlock(false)
+        }}
+      />
+      {/* Tabs. The black active block slides to the tab you pick. */}
       <div className="mt-6 flex gap-1 border-b-2 border-[#111]">
-        {(['Chat', 'Compatibility', 'Agreement'] as const).map((item) => (
+        {tabs.map((item) => (
           <button
             key={item}
-            onClick={() => setTab(item)}
-            className={`border-2 border-b-0 border-[#111] px-4 py-3 font-mono text-[10px] font-bold uppercase ${tab === item ? 'bg-[#111] text-white' : 'bg-transparent'}`}
+            onClick={() => {
+              setTabDirection(tabs.indexOf(item) >= tabs.indexOf(tab) ? 1 : -1)
+              setTab(item)
+            }}
+            className={`relative border-2 border-b-0 border-[#111] px-4 py-3 font-mono text-[10px] font-bold uppercase transition-colors ${tab === item ? 'text-white' : 'bg-transparent'}`}
           >
-            {item}
+            {tab === item && (
+              <motion.span
+                layoutId="match-tab-indicator"
+                className="absolute inset-0 bg-[#111]"
+                transition={reduce ? { duration: 0 } : spring.snappy}
+              />
+            )}
+            <span className="relative">{item}</span>
           </button>
         ))}
       </div>
-      {/* Content of the active tab */}
+      {/* Content of the active tab. It slides in from the direction of the tab you picked. */}
       <div className="mt-8">
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode="wait" custom={tabDirection} initial={false}>
           <motion.div
             key={tab}
-            initial={{ opacity: 0, x: 14 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -14 }}
-            transition={{ duration: 0.2 }}
+            custom={tabDirection}
+            variants={reduce ? fade : tabSlide}
+            initial={reduce ? 'hidden' : 'enter'}
+            animate={reduce ? 'show' : 'center'}
+            exit={reduce ? 'hidden' : 'exit'}
           >
             {tab === 'Chat' && <ChatTab matchId={matchId} name={match.otherUser.name} />}
             {tab === 'Compatibility' && <CompatibilityTab matchId={matchId} />}

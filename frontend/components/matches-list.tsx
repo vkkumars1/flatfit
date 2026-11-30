@@ -4,13 +4,20 @@
 // and compatibility score. It stays fresh through socket events plus a slow poll.
 
 import { Avatar } from '@/components/avatar'
-import { AnimatePresence, motion } from 'framer-motion'
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type TargetAndTransition,
+  type Variants,
+} from 'framer-motion'
 import { ArrowRight, Heart } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import useSWR from 'swr'
 import { getMatches } from '@/lib/mock-api'
 import { getSocket } from '@/lib/socket'
+import { rise, spring, stagger } from '@/lib/motion'
 
 // One match as the API returns it.
 type Match = {
@@ -44,18 +51,77 @@ function ScoreRing({ score }: { score: number }) {
   )
 }
 
+// How each row enters. A brand new match drops in from the top instead of rising from below.
+const rowVariants: Variants = {
+  hidden: (fresh: boolean) =>
+    fresh ? { opacity: 0, y: -32, scale: 0.97 } : (rise.hidden as TargetAndTransition),
+  show: rise.show,
+  exit: { opacity: 0, scale: 0.96, transition: { duration: 0.18 } },
+}
+// Plain fade for people who ask for reduced motion.
+const fadeVariants: Variants = {
+  hidden: { opacity: 0 },
+  show: { opacity: 1 },
+  exit: { opacity: 0 },
+}
+
+/**
+ * Red "3 new" badge. It pops in (again each time the count changes) and a soft ring pulses behind it.
+ */
+function UnreadBadge({ count }: { count: number }) {
+  const reduce = useReducedMotion()
+  return (
+    <motion.span
+      key={count}
+      className="relative inline-flex"
+      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.4 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={spring.bouncy}
+    >
+      {!reduce && (
+        <motion.span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full bg-[#ff4d2e]"
+          animate={{ scale: [1, 1.35], opacity: [0.45, 0] }}
+          transition={{ duration: 1.6, repeat: Infinity, ease: 'easeOut' }}
+        />
+      )}
+      <span className="relative rounded-full bg-[#ff4d2e] px-2 py-1 font-mono text-[9px] font-black text-white">
+        {count} new
+      </span>
+    </motion.span>
+  )
+}
+
 /** List of matches with a live status pill, or a friendly empty state when there are none yet. */
 export function MatchesList() {
   const [realtime, setRealtime] = useState(false)
+  const reduce = useReducedMotion()
   // Load matches and poll every 15 seconds in case the socket misses something.
-  const { data: matches = [], mutate } = useSWR<Match[]>(
-    ['matches'],
-    () => getMatches() as Promise<Match[]>,
-    {
-      refreshInterval: 15000,
-      revalidateOnFocus: true,
-    },
-  )
+  const { data, mutate } = useSWR<Match[]>(['matches'], () => getMatches() as Promise<Match[]>, {
+    refreshInterval: 15000,
+    revalidateOnFocus: true,
+  })
+  const matches = data ?? []
+
+  // Spot matches that were not in the list last time, so they can slide in with a lime flash.
+  // This runs during render (React's way to adjust state when data changes) so the new row
+  // already knows it is new on its very first frame.
+  const [previous, setPrevious] = useState<Match[] | undefined>(undefined)
+  const [freshIds, setFreshIds] = useState<string[]>([])
+  if (data !== previous) {
+    setPrevious(data)
+    if (previous && data) {
+      const added = data.filter((item) => !previous.some((old) => old.matchId === item.matchId))
+      if (added.length) setFreshIds(added.map((item) => item.matchId))
+    }
+  }
+  // Forget the "new" mark after the flash has faded.
+  useEffect(() => {
+    if (!freshIds.length) return
+    const timer = window.setTimeout(() => setFreshIds([]), 1800)
+    return () => window.clearTimeout(timer)
+  }, [freshIds])
 
   // Refetch the list on socket events, and track whether the socket is connected.
   useEffect(() => {
@@ -113,20 +179,34 @@ export function MatchesList() {
       </header>
 
       {matches.length > 0 ? (
-        <div className="mt-8 grid gap-3">
-          <AnimatePresence initial={false}>
-            {matches.map((match, index) => (
+        // Rows rise in one after another. Tapping a row presses it down a little.
+        <motion.div className="mt-8 grid gap-3" variants={stagger(0.06)} initial="hidden" animate="show">
+          <AnimatePresence>
+            {matches.map((match) => (
               <motion.div
                 key={match.matchId}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.06 }}
+                layout={reduce ? false : 'position'}
+                custom={freshIds.includes(match.matchId)}
+                variants={reduce ? fadeVariants : rowVariants}
+                exit="exit"
+                whileTap={reduce ? undefined : { scale: 0.98 }}
+                transition={spring.soft}
               >
                 {/* Match row: avatar, name, details, last message, score ring and arrow */}
                 <Link
                   href={`/matches/${match.matchId}`}
-                  className="group flex items-center gap-4 rounded-2xl border-2 border-[#111] bg-white p-4 shadow-[3px_3px_0_#111] transition hover:-translate-y-0.5 hover:shadow-[5px_5px_0_#111] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ff4d2e] md:gap-6 md:p-5"
+                  className="group relative flex items-center gap-4 rounded-2xl border-2 border-[#111] bg-white p-4 shadow-[3px_3px_0_#111] transition hover:-translate-y-0.5 hover:shadow-[5px_5px_0_#111] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ff4d2e] md:gap-6 md:p-5"
                 >
+                  {/* Lime flash over a brand new match that fades away. */}
+                  {freshIds.includes(match.matchId) && (
+                    <motion.span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-2xl bg-[#c8ff3d] mix-blend-multiply"
+                      initial={{ opacity: 0.9 }}
+                      animate={{ opacity: 0 }}
+                      transition={{ duration: 1.2, delay: 0.35, ease: 'easeOut' }}
+                    />
+                  )}
                   <div className="relative size-[4.5rem] shrink-0 overflow-hidden rounded-xl border-2 border-[#111] bg-[#c8ff3d] md:size-20">
                     <Avatar
                       src={match.otherUser.avatar}
@@ -141,11 +221,7 @@ export function MatchesList() {
                       <h2 className="font-display text-2xl leading-none md:text-3xl">
                         {match.otherUser.name}, {match.otherUser.age}
                       </h2>
-                      {match.unreadCount > 0 && (
-                        <span className="rounded-full bg-[#ff4d2e] px-2 py-1 font-mono text-[9px] font-black text-white">
-                          {match.unreadCount} new
-                        </span>
-                      )}
+                      {match.unreadCount > 0 && <UnreadBadge count={match.unreadCount} />}
                     </div>
                     <p className="mt-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[#6f6a62]">
                       {match.otherUser.occupation} · {match.otherUser.city}
@@ -164,13 +240,18 @@ export function MatchesList() {
               </motion.div>
             ))}
           </AnimatePresence>
-        </div>
+        </motion.div>
       ) : (
         // Empty state when there are no matches yet
         <section className="mt-8 rounded-3xl border-2 border-dashed border-[#111]/35 bg-white/60 px-6 py-14 text-center">
-          <div className="mx-auto grid size-14 place-items-center rounded-full bg-[#c8ff3d]">
+          {/* The heart floats up and down gently. */}
+          <motion.div
+            className="mx-auto grid size-14 place-items-center rounded-full bg-[#c8ff3d]"
+            animate={reduce ? undefined : { y: [0, -8, 0], rotate: [0, -4, 0] }}
+            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+          >
             <Heart aria-hidden="true" />
-          </div>
+          </motion.div>
           <h2 className="mt-5 font-display text-3xl">Your next roommate story starts here.</h2>
           <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-[#111]/60">
             Keep your profile up to date and we&apos;ll show you people whose daily rhythms could fit yours.

@@ -7,10 +7,17 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import {
+  AnimatePresence,
+  motion,
+  useAnimationControls,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+  type Variants,
+} from 'framer-motion'
 import {
   BrushCleaning,
-  Check,
   ChevronLeft,
   ChevronRight,
   CloudUpload,
@@ -24,6 +31,14 @@ import { getProfile, saveDealBreakers, saveLifestyle, saveProfile, uploadPhoto }
 import { useAuthStore } from '@/store/auth'
 import { onboardingSchemas, type OnboardingData, type OnboardingStep } from '@/lib/schemas'
 import { playStepSound } from '@/lib/sounds'
+import { haptic, rise, spring, stagger, stepSlide, tap } from '@/lib/motion'
+import { Burst } from '@/components/ui/motion-kit'
+
+// Calm versions of the motion for people who ask their device for less movement: only fades.
+const fadeStep: Variants = { enter: { opacity: 0 }, center: { opacity: 1 }, exit: { opacity: 0 } }
+const fadeItem: Variants = { hidden: { opacity: 0 }, show: { opacity: 1 } }
+// Press and lift feedback shared by every choice card and chip.
+const choiceMotion = { ...tap, whileHover: { y: -3 } }
 
 // The order of the onboarding screens. 'done' is the final screen after the bio.
 const steps: OnboardingStep[] = [
@@ -119,8 +134,93 @@ function lifestylePayload(data: OnboardingData) {
  * Small red error text under a field. Shows nothing when there is no message.
  */
 function FieldError({ message }: { message?: string }) {
-  return message ? <p className="mt-2 text-sm font-medium text-[#d92d20]">{message}</p> : null
+  const reduce = useReducedMotion()
+  if (!message) return null
+  // A new message gives a new key, so the text gives a short "no" shake each time an error appears.
+  return (
+    <motion.p
+      key={message}
+      className="mt-2 text-sm font-medium text-[#d92d20]"
+      initial={{ opacity: 0 }}
+      animate={reduce ? { opacity: 1 } : { opacity: 1, x: [0, -8, 7, -5, 3, 0] }}
+      transition={{ duration: 0.4, ease: 'easeOut' }}
+    >
+      {message}
+    </motion.p>
+  )
 }
+
+/**
+ * Gives a choice a bouncy pop and a tiny buzz the moment it becomes selected.
+ * It skips the first render, so choices that were already picked do not pop on load.
+ */
+function useSelectPop(selected: boolean) {
+  const controls = useAnimationControls()
+  const reduce = useReducedMotion()
+  const wasSelected = useRef(selected)
+  // Watch for the switch from "not selected" to "selected".
+  useEffect(() => {
+    if (selected && !wasSelected.current) {
+      haptic(8)
+      if (!reduce) {
+        controls.set({ scale: 0.9 })
+        void controls.start({ scale: 1, transition: spring.bouncy })
+      }
+    }
+    wasSelected.current = selected
+  }, [selected, reduce, controls])
+  return controls
+}
+
+/**
+ * A check mark that draws itself in, stroke by stroke.
+ */
+function DrawCheck({ size = 18 }: { size?: number }) {
+  const reduce = useReducedMotion()
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={3.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <motion.path
+        d="M5 12.5l4.5 4.5L19 7.5"
+        initial={{ pathLength: reduce ? 1 : 0, opacity: reduce ? 0 : 1 }}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={{ duration: 0.3, ease: 'easeOut', delay: 0.08 }}
+      />
+    </svg>
+  )
+}
+
+/**
+ * Small lime badge with a drawn check. It pops in on the corner of a selected chip or button.
+ */
+function CornerCheck({ show }: { show: boolean }) {
+  const reduce = useReducedMotion()
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.span
+          className="absolute -right-1.5 -top-1.5 grid size-6 place-items-center rounded-full border-2 border-black bg-[#c8ff3d] text-black"
+          initial={reduce ? { opacity: 0 } : { scale: 0, rotate: -45 }}
+          animate={{ scale: 1, rotate: 0, opacity: 1 }}
+          exit={reduce ? { opacity: 0 } : { scale: 0, transition: { duration: 0.12 } }}
+          transition={spring.bouncy}
+        >
+          <DrawCheck size={13} />
+        </motion.span>
+      )}
+    </AnimatePresence>
+  )
+}
+
 /**
  * Pill-shaped toggle button used for habits and deal-breakers.
  */
@@ -135,14 +235,127 @@ function Sticker({
   onClick?: () => void
   tone?: 'paper' | 'lime' | 'sky'
 }) {
+  const reduce = useReducedMotion()
+  const controls = useSelectPop(Boolean(selected))
   return (
-    <button
+    <motion.button
       type="button"
       onClick={onClick}
-      className={`rounded-full border-2 border-black px-4 py-3 text-left text-sm font-bold shadow-[3px_3px_0_#111] transition hover:-translate-y-0.5 ${selected ? 'bg-[#ff4d2e] text-white' : tone === 'lime' ? 'bg-[#c8ff3d]' : tone === 'sky' ? 'bg-[#bfe3ff]' : 'bg-[#f4efe6]'}`}
+      aria-pressed={Boolean(selected)}
+      animate={controls}
+      {...(reduce ? {} : choiceMotion)}
+      className={`relative rounded-full border-2 border-black px-4 py-3 text-left text-sm font-bold shadow-[3px_3px_0_#111] transition-colors ${selected ? 'bg-[#ff4d2e] text-white' : tone === 'lime' ? 'bg-[#c8ff3d]' : tone === 'sky' ? 'bg-[#bfe3ff]' : 'bg-[#f4efe6]'}`}
     >
       {children}
-    </button>
+      <CornerCheck show={Boolean(selected)} />
+    </motion.button>
+  )
+}
+
+/**
+ * One broom button on the cleanliness step. The level the user picked pops and gets a check.
+ */
+function BroomButton({ level, value, onPick }: { level: number; value: number; onPick: () => void }) {
+  const reduce = useReducedMotion()
+  const controls = useSelectPop(value === level)
+  return (
+    <motion.button
+      type="button"
+      aria-label={`${level} out of 5`}
+      aria-pressed={value === level}
+      onClick={onPick}
+      animate={controls}
+      {...(reduce ? {} : choiceMotion)}
+      className={`relative grid h-16 w-16 place-items-center rounded-2xl border-2 border-black transition-colors ${value >= level ? 'bg-[#ff4d2e] text-white' : 'bg-[#f4efe6]'}`}
+    >
+      <BrushCleaning size={28} />
+      <CornerCheck show={value === level} />
+    </motion.button>
+  )
+}
+
+/**
+ * The big number on the budget step. It rolls smoothly to the new value as a slider moves.
+ */
+function RollingNumber({ value }: { value: number }) {
+  const reduce = useReducedMotion()
+  const smooth = useSpring(value, { stiffness: spring.soft.stiffness, damping: 30 })
+  const text = useTransform(smooth, (current) => Math.round(current).toLocaleString('en-IN'))
+  // Send each new value to the spring. With reduced motion it jumps straight there.
+  useEffect(() => {
+    if (reduce) smooth.jump(value)
+    else smooth.set(value)
+  }, [value, reduce, smooth])
+  return <motion.span>{text}</motion.span>
+}
+
+/**
+ * Big clock text on the sleep step. When the time changes, the old one flips away and the new one flips in.
+ */
+function FlipText({ text }: { text: string }) {
+  const reduce = useReducedMotion()
+  return (
+    <span className="relative mt-5 block overflow-hidden py-1 font-display text-5xl font-black leading-none [perspective:400px]">
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={text}
+          className="block"
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: '-70%', rotateX: 80 }}
+          animate={{ opacity: 1, y: 0, rotateX: 0 }}
+          exit={reduce ? { opacity: 0 } : { opacity: 0, y: '70%', rotateX: -80 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+        >
+          {text}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  )
+}
+
+/**
+ * The done screen. Confetti bursts twice, the phone buzzes, and the title bounces in.
+ */
+function DoneStep({ saving }: { saving: boolean }) {
+  const reduce = useReducedMotion()
+  const [secondBurst, setSecondBurst] = useState(false)
+  // Buzz once and fire a second, wider burst a moment after the first.
+  useEffect(() => {
+    haptic([15, 50, 25])
+    const timer = window.setTimeout(() => setSecondBurst(true), 380)
+    return () => window.clearTimeout(timer)
+  }, [])
+  return (
+    <div className="text-center">
+      <div className="relative mx-auto mb-8 grid h-24 w-24 place-items-center">
+        <Burst burstKey="done" count={28} />
+        {secondBurst && <Burst burstKey="done-again" count={18} spread={210} shapes="hearts" />}
+        <motion.div
+          className="grid h-24 w-24 place-items-center rounded-full border-2 border-black bg-[#c8ff3d] shadow-[4px_4px_0_#111]"
+          initial={reduce ? { opacity: 0 } : { scale: 0, rotate: -30 }}
+          animate={{ opacity: 1, scale: 1, rotate: 0 }}
+          transition={reduce ? { duration: 0.3 } : spring.bouncy}
+        >
+          <PartyPopper size={42} />
+        </motion.div>
+      </div>
+      <motion.h1
+        className="font-display text-5xl font-black md:text-7xl"
+        initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={reduce ? { duration: 0.3 } : { ...spring.bouncy, delay: 0.12 }}
+      >
+        Profile ready.
+      </motion.h1>
+      <motion.p
+        className="mx-auto mt-4 max-w-md text-lg"
+        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={reduce ? { duration: 0.3, delay: 0.1 } : { ...spring.soft, delay: 0.3 }}
+      >
+        We’re finding the people who will make home feel like home.
+      </motion.p>
+      {saving && <p className="mt-5 font-mono text-sm">Saving your profile...</p>}
+    </div>
   )
 }
 
@@ -164,6 +377,7 @@ export function OnboardingFlow() {
   const [draftReady, setDraftReady] = useState(false)
   const [hasLocalDraft, setHasLocalDraft] = useState(false)
   const [resumeReady, setResumeReady] = useState(false)
+  const reduce = useReducedMotion()
   // Saves run one after another through this promise chain,
   // so an older save can never finish after a newer one.
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
@@ -458,20 +672,35 @@ export function OnboardingFlow() {
       {/* Header: back button, step counter and progress bar */}
       <header className="sticky top-0 z-30 border-b-2 border-black bg-[#f4efe6]/95 px-4 py-4 backdrop-blur md:px-8">
         <div className="mx-auto flex max-w-5xl items-center gap-4">
-          <button
+          <motion.button
             type="button"
             aria-label="Go back"
             onClick={back}
             disabled={index === 0}
-            className="grid h-11 w-11 place-items-center rounded-full border-2 border-black bg-white disabled:opacity-30"
+            whileTap={reduce || index === 0 ? undefined : { scaleX: 1.12, scaleY: 0.86 }}
+            transition={spring.snappy}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-black bg-white disabled:opacity-30"
           >
             <ChevronLeft size={20} />
-          </button>
-          <div className="flex-1">
+          </motion.button>
+          <div className="min-w-0 flex-1">
             <div className="mb-2 flex items-center justify-between gap-3 text-xs font-bold uppercase tracking-[0.16em]">
               <span>Build your flatmate profile</span>
-              <span className="font-mono">
-                {index + 1}/{steps.length}
+              {/* Step counter. The number pops each time it changes */}
+              <span className="flex shrink-0 font-mono">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={index}
+                    className="inline-block"
+                    initial={reduce ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.4 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: reduce ? 0 : 8, transition: { duration: 0.1 } }}
+                    transition={reduce ? { duration: 0.15 } : spring.bouncy}
+                  >
+                    {index + 1}
+                  </motion.span>
+                </AnimatePresence>
+                /{steps.length}
               </span>
               {/* Hidden text so screen readers hear when progress is saved */}
               <span className="sr-only" role="status" aria-live="polite">
@@ -485,25 +714,39 @@ export function OnboardingFlow() {
               </span>
             </div>
             <div className="h-3 overflow-hidden rounded-full border-2 border-black bg-white">
+              {/* The fill grows with scaleX (cheaper than width) and has a thin shine sliding across it */}
               <motion.div
-                className="h-full bg-[#ff4d2e]"
-                animate={{ width: `${progress}%` }}
-                transition={{ type: 'spring', stiffness: 100, damping: 18 }}
-              />
+                className="relative h-full overflow-hidden bg-[#ff4d2e]"
+                style={{ originX: 0 }}
+                initial={false}
+                animate={{ scaleX: progress / 100 }}
+                transition={reduce ? { duration: 0.2 } : spring.soft}
+              >
+                {!reduce && (
+                  <motion.span
+                    aria-hidden="true"
+                    className="absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/60 to-transparent"
+                    animate={{ x: ['-100%', '300%'] }}
+                    transition={{ duration: 1.6, repeat: Infinity, repeatDelay: 1.4, ease: 'easeInOut' }}
+                  />
+                )}
+              </motion.div>
             </div>
           </div>
         </div>
       </header>
-      {/* Current step. It slides in from the right going forward and from the left going back */}
-      <div className="mx-auto flex min-h-[calc(100vh-91px)] max-w-5xl items-center px-4 py-10 md:px-8">
+      {/* Current step. It slides in from the right going forward and from the left going back,
+          with a slight turn. The perspective here gives that turn depth. This wrapper is not an
+          ancestor of the sticky header or footer, and overflow-x-clip stops the slide from causing a sideways scroll */}
+      <div className="mx-auto flex min-h-[calc(100vh-91px)] max-w-5xl items-center overflow-x-clip px-4 py-10 [perspective:1200px] md:px-8">
         <AnimatePresence mode="wait" custom={direction}>
           <motion.section
             key={step}
             custom={direction}
-            initial={{ opacity: 0, x: direction * 40 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: direction * -40 }}
-            transition={{ duration: 0.28 }}
+            variants={reduce ? fadeStep : stepSlide}
+            initial="enter"
+            animate="center"
+            exit="exit"
             className="w-full"
           >
             <div className="mx-auto max-w-3xl">
@@ -540,9 +783,22 @@ export function OnboardingFlow() {
                       />{' '}
                       <FieldError message={errors.name} />
                     </label>
-                    <label className="field">
-                      Gender
-                      <select value={data.gender} onChange={(e) => update({ gender: e.target.value })}>
+                    {/* Gender and city press in like the other choices and get a drawn check once picked */}
+                    <motion.label
+                      className="field"
+                      {...(reduce ? {} : { whileTap: { scale: 0.98 }, whileHover: { y: -2 } })}
+                      transition={spring.snappy}
+                    >
+                      <span className="flex items-center gap-2">
+                        Gender {data.gender && <DrawCheck size={14} />}
+                      </span>
+                      <select
+                        value={data.gender}
+                        onChange={(e) => {
+                          if (e.target.value) haptic(8)
+                          update({ gender: e.target.value })
+                        }}
+                      >
                         <option value="">Select one</option>
                         <option value="female">Woman</option>
                         <option value="male">Man</option>
@@ -550,7 +806,7 @@ export function OnboardingFlow() {
                         <option value="prefer not to say">Prefer not to say</option>
                       </select>
                       <FieldError message={errors.gender} />
-                    </label>
+                    </motion.label>
                     <label className="field">
                       Date of birth
                       <input
@@ -561,16 +817,28 @@ export function OnboardingFlow() {
                       />
                       <FieldError message={errors.dob} />
                     </label>
-                    <label className="field">
-                      City
-                      <select value={data.city} onChange={(e) => update({ city: e.target.value })}>
+                    <motion.label
+                      className="field"
+                      {...(reduce ? {} : { whileTap: { scale: 0.98 }, whileHover: { y: -2 } })}
+                      transition={spring.snappy}
+                    >
+                      <span className="flex items-center gap-2">
+                        City {data.city && <DrawCheck size={14} />}
+                      </span>
+                      <select
+                        value={data.city}
+                        onChange={(e) => {
+                          if (e.target.value) haptic(8)
+                          update({ city: e.target.value })
+                        }}
+                      >
                         <option value="">Choose your city</option>
                         {cities.map((city) => (
                           <option key={city}>{city}</option>
                         ))}
                       </select>
                       <FieldError message={errors.city} />
-                    </label>
+                    </motion.label>
                     <label className="field md:col-span-2">
                       Occupation
                       <input
@@ -587,12 +855,13 @@ export function OnboardingFlow() {
               {step === 'budget' && (
                 <Screen title="What feels comfortable?" eyebrow="Monthly rent, in INR">
                   <div className="rounded-3xl border-2 border-black bg-white p-5 md:p-8">
-                    <div className="mb-8 flex items-end justify-between">
-                      <div>
+                    <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
+                      <div className="min-w-0">
                         <p className="text-sm font-bold uppercase tracking-widest">Budget range</p>
-                        <p className="font-display text-4xl font-black">
-                          ₹{data.minBudget.toLocaleString('en-IN')} to ₹
-                          {data.maxBudget.toLocaleString('en-IN')}
+                        {/* The numbers roll to their new value while the sliders move */}
+                        <p className="font-display text-4xl font-black tabular-nums">
+                          ₹<RollingNumber value={data.minBudget} /> to ₹
+                          <RollingNumber value={data.maxBudget} />
                         </p>
                       </div>
                       <span className="rounded-full bg-[#c8ff3d] px-3 py-1 text-xs font-bold">per month</span>
@@ -650,13 +919,16 @@ export function OnboardingFlow() {
                         <span className="font-mono text-[10px] font-bold uppercase tracking-[.18em] text-white/65">
                           Lights out
                         </span>
-                        <span className="grid size-11 place-items-center rounded-full bg-white/10">
+                        {/* The moon bobs and tilts slowly, like it is drifting */}
+                        <motion.span
+                          className="grid size-11 place-items-center rounded-full bg-white/10"
+                          animate={reduce ? undefined : { y: [0, -4, 0], rotate: [0, -12, 0] }}
+                          transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
+                        >
                           <Moon aria-hidden="true" />
-                        </span>
+                        </motion.span>
                       </span>
-                      <span className="mt-5 block font-display text-5xl font-black">
-                        {formatTime(data.sleepTime)}
-                      </span>
+                      <FlipText text={formatTime(data.sleepTime)} />
                       <input
                         aria-label="Usual sleep time"
                         className="mt-5 w-full accent-[#c8ff3d]"
@@ -676,13 +948,16 @@ export function OnboardingFlow() {
                         <span className="font-mono text-[10px] font-bold uppercase tracking-[.18em] text-[#111]/60">
                           Up and about
                         </span>
-                        <span className="grid size-11 place-items-center rounded-full bg-[#c8ff3d]">
+                        {/* The sun floats and turns slowly */}
+                        <motion.span
+                          className="grid size-11 place-items-center rounded-full bg-[#c8ff3d]"
+                          animate={reduce ? undefined : { y: [0, -4, 0], rotate: [0, 45, 90] }}
+                          transition={{ duration: 4, repeat: Infinity, ease: 'linear' }}
+                        >
                           <Sun aria-hidden="true" />
-                        </span>
+                        </motion.span>
                       </span>
-                      <span className="mt-5 block font-display text-5xl font-black">
-                        {formatTime(data.wakeTime)}
-                      </span>
+                      <FlipText text={formatTime(data.wakeTime)} />
                       <input
                         aria-label="Usual wake time"
                         className="mt-5 w-full accent-[#ff4d2e]"
@@ -709,15 +984,12 @@ export function OnboardingFlow() {
                 <Screen title="How tidy are we talking?" eyebrow="Pick your broom level">
                   <div className="flex flex-wrap justify-center gap-3 rounded-3xl border-2 border-black bg-[#c8ff3d] p-8">
                     {[1, 2, 3, 4, 5].map((level) => (
-                      <button
-                        type="button"
+                      <BroomButton
                         key={level}
-                        aria-label={`${level} out of 5`}
-                        onClick={() => update({ cleanliness: level })}
-                        className={`grid h-16 w-16 place-items-center rounded-2xl border-2 border-black ${data.cleanliness >= level ? 'bg-[#ff4d2e] text-white' : 'bg-[#f4efe6]'}`}
-                      >
-                        <BrushCleaning size={28} />
-                      </button>
+                        level={level}
+                        value={data.cleanliness}
+                        onPick={() => update({ cleanliness: level })}
+                      />
                     ))}
                   </div>
                   <FieldError message={errors.cleanliness} />
@@ -795,18 +1067,7 @@ export function OnboardingFlow() {
                 </Screen>
               )}
               {/* Step 10: done screen, shown just before we go to /discover */}
-              {step === 'done' && (
-                <div className="text-center">
-                  <div className="mx-auto mb-8 grid h-24 w-24 place-items-center rounded-full border-2 border-black bg-[#c8ff3d]">
-                    <PartyPopper size={42} />
-                  </div>
-                  <h1 className="font-display text-5xl font-black md:text-7xl">Profile ready.</h1>
-                  <p className="mx-auto mt-4 max-w-md text-lg">
-                    We’re finding the people who will make home feel like home.
-                  </p>
-                  {saving && <p className="mt-5 font-mono text-sm">Saving your profile...</p>}
-                </div>
-              )}
+              {step === 'done' && <DoneStep saving={saving} />}
             </div>
           </motion.section>
         </AnimatePresence>
@@ -834,19 +1095,41 @@ export function OnboardingFlow() {
                   Skip for now
                 </button>
               )}
-              <button
+              {/* Next button. On hover it sinks into its shadow and the arrow nudges forward; a press squashes it */}
+              <motion.button
                 type="button"
                 onClick={next}
                 disabled={saving || uploadingPhotos}
-                className="flex min-h-12 items-center gap-2 rounded-full border-2 border-black bg-[#ff4d2e] px-6 py-3 font-bold text-white shadow-[4px_4px_0_#111] transition-all hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff4d2e] disabled:cursor-not-allowed disabled:opacity-60"
+                initial={false}
+                animate="rest"
+                whileHover={reduce ? undefined : 'hover'}
+                whileTap={reduce ? undefined : 'press'}
+                variants={{
+                  rest: { x: 0, y: 0, scaleX: 1, scaleY: 1 },
+                  hover: { x: 2, y: 2 },
+                  press: { x: 4, y: 4, scaleX: 1.06, scaleY: 0.9 },
+                }}
+                transition={spring.snappy}
+                className="flex min-h-12 shrink-0 items-center gap-2 rounded-full border-2 border-black bg-[#ff4d2e] px-6 py-3 font-bold text-white shadow-[4px_4px_0_#111] transition-shadow hover:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff4d2e] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {saving || uploadingPhotos
                   ? 'Saving…'
                   : index === steps.length - 2
                     ? 'Finish profile'
                     : 'Next'}{' '}
-                <ChevronRight size={18} />
-              </button>
+                <motion.span
+                  className="inline-flex"
+                  variants={{
+                    rest: { x: 0 },
+                    hover: {
+                      x: [0, 4, 0],
+                      transition: { duration: 0.7, repeat: Infinity, ease: 'easeInOut' },
+                    },
+                  }}
+                >
+                  <ChevronRight size={18} />
+                </motion.span>
+              </motion.button>
             </div>
           </div>
         </div>
@@ -859,12 +1142,25 @@ export function OnboardingFlow() {
  * Shared layout for every step: a small label, a big title, then the step content.
  */
 function Screen({ title, eyebrow, children }: { title: string; eyebrow: string; children: React.ReactNode }) {
+  const reduce = useReducedMotion()
+  const item = reduce ? fadeItem : rise
+  // The label, the title and then the controls rise in one after another.
   return (
-    <div>
-      <p className="mb-3 font-mono text-xs font-bold uppercase tracking-[0.18em] text-[#ff4d2e]">{eyebrow}</p>
-      <h1 className="mb-8 max-w-3xl font-display text-5xl font-black leading-[.95] md:text-7xl">{title}</h1>
-      {children}
-    </div>
+    <motion.div variants={stagger(0.07, 0.08)} initial="hidden" animate="show">
+      <motion.p
+        variants={item}
+        className="mb-3 font-mono text-xs font-bold uppercase tracking-[0.18em] text-[#ff4d2e]"
+      >
+        {eyebrow}
+      </motion.p>
+      <motion.h1
+        variants={item}
+        className="mb-8 max-w-3xl font-display text-5xl font-black leading-[.95] md:text-7xl"
+      >
+        {title}
+      </motion.h1>
+      <motion.div variants={item}>{children}</motion.div>
+    </motion.div>
   )
 }
 /**
@@ -881,22 +1177,36 @@ function BigChoice({
   selected: boolean
   onClick: () => void
 }) {
+  const reduce = useReducedMotion()
+  const controls = useSelectPop(selected)
   return (
-    <button
+    <motion.button
       type="button"
       onClick={onClick}
-      className={`rounded-3xl border-2 border-black p-6 text-left shadow-[5px_5px_0_#111] transition hover:-translate-y-1 ${selected ? 'bg-[#ff4d2e] text-white' : 'bg-white'}`}
+      aria-pressed={selected}
+      animate={controls}
+      {...(reduce ? {} : { ...choiceMotion, whileHover: { y: -5 } })}
+      className={`rounded-3xl border-2 border-black p-6 text-left shadow-[5px_5px_0_#111] transition-colors ${selected ? 'bg-[#ff4d2e] text-white' : 'bg-white'}`}
     >
-      <div className="mb-8 flex justify-end">
-        {selected && (
-          <span className="grid h-8 w-8 place-items-center rounded-full bg-[#c8ff3d] text-black">
-            <Check size={18} />
-          </span>
-        )}
+      {/* Fixed height so the card does not jump when the check badge appears */}
+      <div className="mb-8 flex h-8 justify-end">
+        <AnimatePresence initial={false}>
+          {selected && (
+            <motion.span
+              className="grid h-8 w-8 place-items-center rounded-full border-2 border-black bg-[#c8ff3d] text-black"
+              initial={reduce ? { opacity: 0 } : { scale: 0, rotate: -45 }}
+              animate={{ opacity: 1, scale: 1, rotate: 0 }}
+              exit={reduce ? { opacity: 0 } : { scale: 0, transition: { duration: 0.12 } }}
+              transition={spring.bouncy}
+            >
+              <DrawCheck size={18} />
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
       <p className="font-display text-3xl font-black">{title}</p>
       <p className="mt-2 max-w-xs opacity-80">{body}</p>
-    </button>
+    </motion.button>
   )
 }
 /**
@@ -952,15 +1262,20 @@ function PhotoStep({
   error?: string
 }) {
   const [dragging, setDragging] = useState(false)
+  const reduce = useReducedMotion()
   // Pass picked files to the upload handler.
   const handleFiles = (files: FileList | null) => {
     if (files?.length) void onUpload(Array.from(files))
   }
   return (
     <Screen title="Show us your corners." eyebrow="Up to three photos">
-      {/* Drop zone. The real file input is hidden, and clicking the label opens it */}
-      <label
+      {/* Drop zone. The real file input is hidden, and clicking the label opens it.
+          It breathes gently while a file is dragged over it */}
+      <motion.label
         htmlFor="profile-photo-upload"
+        animate={dragging && !reduce ? { scale: [1, 1.025, 1] } : { scale: 1 }}
+        transition={dragging ? { duration: 1, repeat: Infinity, ease: 'easeInOut' } : spring.snappy}
+        whileHover={reduce || uploading ? undefined : { y: -2 }}
         onDragOver={(event) => {
           event.preventDefault()
           setDragging(true)
@@ -972,7 +1287,7 @@ function PhotoStep({
           void onUpload(Array.from(event.dataTransfer.files))
         }}
         aria-disabled={uploading}
-        className={`block cursor-pointer rounded-3xl border-2 border-dashed border-black p-8 text-center transition-all hover:-translate-y-0.5 hover:shadow-[4px_4px_0_#111] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#ff4d2e] ${dragging ? 'bg-[#c8ff3d]' : 'bg-white'} ${uploading ? 'pointer-events-none opacity-60' : ''}`}
+        className={`block cursor-pointer rounded-3xl border-2 border-dashed border-black p-8 text-center transition-[background-color,box-shadow] hover:shadow-[4px_4px_0_#111] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#ff4d2e] ${dragging ? 'bg-[#c8ff3d]' : 'bg-white'} ${uploading ? 'pointer-events-none opacity-60' : ''}`}
       >
         <input
           id="profile-photo-upload"
@@ -991,7 +1306,7 @@ function PhotoStep({
           {uploading ? 'Saving your photos…' : 'Drop photos here'}
         </p>
         <p className="mt-2 text-sm">JPG, PNG or WEBP · 5 MB max each · saved securely as you add them</p>
-      </label>
+      </motion.label>
       {/* Skip link inside the step. It moves on without any photos */}
       <button
         type="button"
@@ -1001,29 +1316,39 @@ function PhotoStep({
       >
         Skip photos and continue <ChevronRight size={14} className="ml-1 inline" aria-hidden="true" />
       </button>
-      {/* Previews of uploaded photos, each with a remove button */}
+      {/* Previews of uploaded photos, each with a remove button. They pop in one after another,
+          and a removed one shrinks away while the rest slide together */}
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {data.uploadedPhotos.map((url, index) => (
-          <div
-            key={url}
-            className="group relative aspect-square overflow-hidden rounded-2xl border-2 border-black bg-white shadow-[3px_3px_0_#111]"
-          >
-            <img
-              src={url}
-              alt={`Profile photo ${index + 1}`}
-              className="size-full object-cover transition duration-300 group-hover:scale-105"
-            />
-            <button
-              type="button"
-              aria-label={`Remove profile photo ${index + 1}`}
-              disabled={uploading}
-              onClick={() => void onRemove(url)}
-              className="absolute right-2 top-2 grid size-8 place-items-center rounded-full border-2 border-black bg-[#ff4d2e] text-white transition hover:scale-105 disabled:opacity-50"
+        <AnimatePresence mode="popLayout">
+          {data.uploadedPhotos.map((url, index) => (
+            <motion.div
+              key={url}
+              layout={!reduce}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6, rotate: -6 }}
+              animate={{ opacity: 1, scale: 1, rotate: 0 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.4, transition: { duration: 0.18 } }}
+              transition={
+                reduce ? { duration: 0.2 } : { ...spring.bouncy, delay: index * 0.07, layout: spring.soft }
+              }
+              className="group relative aspect-square overflow-hidden rounded-2xl border-2 border-black bg-white shadow-[3px_3px_0_#111]"
             >
-              <X size={16} />
-            </button>
-          </div>
-        ))}
+              <img
+                src={url}
+                alt={`Profile photo ${index + 1}`}
+                className="size-full object-cover transition duration-300 group-hover:scale-105"
+              />
+              <button
+                type="button"
+                aria-label={`Remove profile photo ${index + 1}`}
+                disabled={uploading}
+                onClick={() => void onRemove(url)}
+                className="absolute right-2 top-2 grid size-8 place-items-center rounded-full border-2 border-black bg-[#ff4d2e] text-white transition hover:scale-105 disabled:opacity-50"
+              >
+                <X size={16} />
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
       <FieldError message={error} />
     </Screen>
