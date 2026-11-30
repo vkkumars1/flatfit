@@ -5,14 +5,15 @@ import { logger } from '../lib/logger.js';
 import { emitMessage, emitRead, emitTyping } from '../sockets/index.js';
 import { composeChatReply, type Persona } from './chat-engine.js';
 import { llmReply } from './chat-llm.js';
+import { computeScore } from './matching.js';
 
 /**
  * Demo flatmates.
  *
  * - Every city + gender deck is topped up with DEMO_POOL_SIZE demo profiles (cartoon avatars, no photos),
  *   created lazily the first time someone in that city/gender opens discover.
- * - After a user has been swiping for AUTO_MATCH_AFTER_MS, their next right swipe on a demo flatmate
- *   is a guaranteed match (once per user), so a live demo always shows a match landing.
+ * - Every 10th swipe (MATCH_EVERY_N_SWIPES) gives a demo match: the demo flatmate on screen if it was liked,
+ *   otherwise a random one from the same city, so a live demo always shows a match landing.
  * - Demo flatmates chat back like a person: read receipt, typing indicator, a pause, casual replies with emojis.
  *
  * Demo users are ordinary User rows whose phone starts with BOT_PHONE_PREFIX, so no schema change is needed.
@@ -21,8 +22,8 @@ import { llmReply } from './chat-llm.js';
 export const BOT_PHONE_PREFIX = 'bot:';
 /** How many demo flatmates each city and gender deck gets. */
 export const DEMO_POOL_SIZE = 8;
-// How long a user must have been swiping before a demo flatmate is sure to like them back.
-const AUTO_MATCH_AFTER_MS = 60_000;
+/** Every 10th swipe gives a demo match, so a live demo always shows matching and chat working. */
+export const MATCH_EVERY_N_SWIPES = 10;
 
 /** True when this phone belongs to a demo flatmate. */
 export const isBotPhone = (phone: string | null | undefined) => !!phone?.startsWith(BOT_PHONE_PREFIX);
@@ -367,39 +368,110 @@ export async function ensureDemoPool(city: string, gender: 'male' | 'female'): P
   }
 }
 
+/** True when this swipe is a "milestone": the 10th, 20th, 30th... swipe the user has ever made. */
+export function isMilestoneSwipe(totalSwipes: number): boolean {
+  return totalSwipes > 0 && totalSwipes % MATCH_EVERY_N_SWIPES === 0;
+}
+
 /**
- * Called before a right swipe is stored. If the user has been swiping for a minute and has no demo match yet,
- * the demo flatmate "likes back" so the normal mutual-like path creates the match.
+ * On a milestone swipe that is a like on a demo flatmate, that flatmate likes back.
+ * The caller's normal mutual-like check then creates the match with the person on screen.
  */
-export async function maybeAutoLikeBack(userId: string, targetId: string): Promise<boolean> {
-  // Step 1: only demo flatmates can like back.
+export async function milestoneLikeBack(userId: string, targetId: string): Promise<boolean> {
   const target = await prisma.user.findUnique({ where: { id: targetId }, select: { phone: true } });
   if (!isBotPhone(target?.phone)) return false;
-  // Step 2: the user must have started swiping at least AUTO_MATCH_AFTER_MS ago.
-  const first = await prisma.swipe.findFirst({
-    where: { fromUser: userId },
-    orderBy: { createdAt: 'asc' },
-    select: { createdAt: true },
-  });
-  if (!first || Date.now() - first.createdAt.getTime() < AUTO_MATCH_AFTER_MS) return false;
-  // Step 3: this only happens once, so skip it if the user already matched with any demo flatmate.
-  const alreadyHasDemoMatch = await prisma.match.findFirst({
-    where: {
-      OR: [
-        { userA: userId, bUser: { phone: { startsWith: BOT_PHONE_PREFIX } } },
-        { userB: userId, aUser: { phone: { startsWith: BOT_PHONE_PREFIX } } },
-      ],
-    },
-    select: { id: true },
-  });
-  if (alreadyHasDemoMatch) return false;
-  // Step 4: store a like from the demo flatmate, so the caller's normal mutual-like check makes the match.
   await prisma.swipe.upsert({
     where: { fromUser_toUser: { fromUser: targetId, toUser: userId } },
     update: { action: 'LIKE' },
     create: { fromUser: targetId, toUser: userId, action: 'LIKE' },
   });
   return true;
+}
+
+/**
+ * On a milestone swipe that did not already match (a pass, or a like on a real person),
+ * a random demo flatmate from the user's city and gender matches them instead.
+ * Skips flatmates the user passed on, blocked or already matched. Returns the new match, or null.
+ */
+export async function createMilestoneMatch(
+  userId: string,
+): Promise<{ matchId: string; botId: string } | null> {
+  const me = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { profile: true, lifestyle: true },
+  });
+  if (!me?.profile?.city) return null;
+  const gender = me.gender === 'female' ? 'female' : 'male';
+  await ensureDemoPool(me.profile.city, gender);
+
+  // Step 1: people to skip.
+  const [passed, matches, blocks] = await Promise.all([
+    prisma.swipe.findMany({ where: { fromUser: userId, action: 'PASS' }, select: { toUser: true } }),
+    prisma.match.findMany({
+      where: { OR: [{ userA: userId }, { userB: userId }] },
+      select: { userA: true, userB: true },
+    }),
+    prisma.block.findMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+      select: { blockerId: true, blockedId: true },
+    }),
+  ]);
+  const skip = new Set<string>([
+    ...passed.map((s) => s.toUser),
+    ...matches.flatMap((m) => [m.userA, m.userB]),
+    ...blocks.flatMap((b) => [b.blockerId, b.blockedId]),
+  ]);
+
+  // Step 2: pick a random demo flatmate from this city's pool.
+  const pool = await prisma.user.findMany({
+    where: {
+      phone: { startsWith: BOT_PHONE_PREFIX },
+      gender,
+      profile: { city: me.profile.city },
+      id: { notIn: [...skip] },
+    },
+    include: { profile: true, lifestyle: true },
+  });
+  if (!pool.length) return null;
+  const bot = pool[Math.floor(Math.random() * pool.length)]!;
+
+  // Step 3: likes both ways plus the match, in one transaction.
+  const [userA, userB] = userId < bot.id ? [userId, bot.id] : [bot.id, userId];
+  const score =
+    me.lifestyle && bot.lifestyle && bot.profile
+      ? computeScore(
+          {
+            ...me.lifestyle,
+            city: me.profile.city,
+            budgetMin: me.profile.budgetMin,
+            budgetMax: me.profile.budgetMax,
+          } as any,
+          {
+            ...bot.lifestyle,
+            city: bot.profile.city,
+            budgetMin: bot.profile.budgetMin,
+            budgetMax: bot.profile.budgetMax,
+          } as any,
+        ).score
+      : 80;
+  const match = await prisma.$transaction(async (tx) => {
+    for (const [from, to] of [
+      [userId, bot.id],
+      [bot.id, userId],
+    ] as const) {
+      await tx.swipe.upsert({
+        where: { fromUser_toUser: { fromUser: from, toUser: to } },
+        update: { action: 'LIKE' },
+        create: { fromUser: from, toUser: to, action: 'LIKE' },
+      });
+    }
+    return tx.match.upsert({
+      where: { userA_userB: { userA, userB } },
+      update: {},
+      create: { userA, userB, score },
+    });
+  });
+  return { matchId: match.id, botId: bot.id };
 }
 
 /** The demo flatmate says hi a few seconds after the match, like a real person checking their phone. */

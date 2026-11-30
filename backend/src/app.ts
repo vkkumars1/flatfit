@@ -27,7 +27,7 @@ import { agreementRouter } from './routes/agreement.js';
 import { listingsRouter } from './routes/listings.js';
 import { safetyRouter } from './routes/safety.js';
 import { adminRouter } from './routes/admin.js';
-import { paymentsRouter, rawWebhookBody } from './routes/payments.js';
+import { paymentsRouter } from './routes/payments.js';
 
 /**
  * Creates the Express app with all middleware and routes, in order.
@@ -55,9 +55,16 @@ export function buildApp() {
   );
 
   // Step 2: body parsing and rate limits.
-  // The webhook needs the raw bytes to check the HMAC signature, so it is handled before the JSON parser.
-  app.use('/payments/webhook', rawWebhookBody);
-  app.use(express.json({ limit: '100kb' }));
+  // Parse JSON once for every route. We also keep the exact raw bytes, because Razorpay signs the raw
+  // webhook body and the signature must be checked on those bytes, not on re-serialised JSON.
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        (req as any).rawBody = buf;
+      },
+    }),
+  );
   app.use(globalLimiter);
 
   // Step 3: API docs at /docs, built from docs/openapi.yaml. If the file is missing we just log a warning.

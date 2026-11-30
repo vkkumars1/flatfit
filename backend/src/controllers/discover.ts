@@ -46,6 +46,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
           nextCursor: null,
           filters: {},
           swipesLeft: q.left,
+          bonusSwipes: q.bonusLeft,
           resetsAt: q.resetsAt,
           dailyLimit: FREE_DAILY_SWIPES,
         });
@@ -127,6 +128,7 @@ export async function getDiscover(req: Request, res: Response, next: NextFunctio
       filters: cached.filters,
       myCity: cached.myCity,
       swipesLeft: quota.left,
+      bonusSwipes: quota.bonusLeft,
       resetsAt: quota.resetsAt,
       dailyLimit: FREE_DAILY_SWIPES,
     });

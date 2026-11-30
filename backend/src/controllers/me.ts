@@ -9,6 +9,7 @@ import { env } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
 import { BadRequest } from '../lib/errors.js';
 import { invalidateDiscover } from '../lib/cache.js';
+import { effectivePlan } from '../lib/limits.js';
 import { broadcastDiscoverRefresh } from '../sockets/index.js';
 import { logger } from '../lib/logger.js';
 
@@ -27,7 +28,9 @@ export async function getMe(req: Request, res: Response, next: NextFunction) {
         phone: full.phone,
         email: full.email,
         role: full.role,
-        plan: full.plan,
+        plan: effectivePlan(full),
+        planExpiresAt: full.planExpiresAt,
+        bonusSwipes: full.bonusSwipes,
         gender: full.gender,
         dob: full.dob,
       },
@@ -35,7 +38,7 @@ export async function getMe(req: Request, res: Response, next: NextFunction) {
       lifestyle: full.lifestyle ?? null,
       dealBreakers: full.dealBreakers.map(({ key, value }) => ({ key, value })),
       verification: { phone: v('PHONE'), email: v('EMAIL'), selfie: v('SELFIE') },
-      plan: full.plan,
+      plan: effectivePlan(full),
     });
   } catch (e) {
     next(e);

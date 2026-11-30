@@ -235,7 +235,8 @@ const DEMO: DemoSpec[] = [
 
 /**
  * Creates or updates one demo account and everything it needs: the user (with a hashed
- * password and the VERIFIED plan), profile, lifestyle and deal breakers.
+ * password and an Unlimited plan with no end date, so demos never hit the swipe limit),
+ * profile, lifestyle and deal breakers.
  */
 async function upsertFull(spec: DemoSpec) {
   // Step 1: the user row. Date of birth is worked out from the age.
@@ -249,7 +250,8 @@ async function upsertFull(spec: DemoSpec) {
       gender: spec.gender,
       dob,
       password: hash,
-      plan: Plan.VERIFIED,
+      plan: Plan.BOOST,
+      planExpiresAt: null,
     },
     create: {
       email: spec.email,
@@ -258,7 +260,8 @@ async function upsertFull(spec: DemoSpec) {
       gender: spec.gender,
       dob,
       password: hash,
-      plan: Plan.VERIFIED,
+      plan: Plan.BOOST,
+      planExpiresAt: null,
     },
   });
 
