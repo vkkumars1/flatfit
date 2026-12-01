@@ -39,7 +39,7 @@ What to try:
 3. **Keep swiping for about a minute.** Your next right swipe on a demo flatmate becomes a match, and they message you first.
 4. **Chat with them.** Ask anything about the flat, rent, schedule or work. Write in English or Hinglish and they reply in the same language.
 5. **Open the Agreement tab**, pick your house rules and press **Save and accept** to see the celebration.
-6. **Use all 10 free swipes** to see the upgrade screen.
+6. **Use all 10 free swipes** to see the upgrade screen. Payments run in Razorpay test mode, so no real money moves. Pay with UPI `success@razorpay`, or the Indian test card `4100 2800 0000 1007` (any future date, any CVV, OTP `1234`). The swipes are added the moment the payment succeeds.
 7. **Open the app on two phones** with two new accounts in the same city. Each person shows up in the other's deck right away, and a mutual like matches you on both phones at once.
 
 ---
