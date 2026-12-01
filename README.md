@@ -36,7 +36,7 @@ What to try:
 
 1. **Sign up** and finish the short profile. You can skip the photo step.
 2. **Swipe** on the Discover page. Drag the card, or use the buttons.
-3. **Make two swipes.** Your 2nd swipe brings a demo match (then every 10th), a red dot lights up on Matches, and they message you first.
+3. **Make 3 or 4 swipes.** One of them brings a demo match (then every 10th swipe), a red dot lights up on Matches, and they message you first.
 4. **Chat with them.** Ask anything about the flat, rent, schedule or work. Write in English or Hinglish and they reply in the same language.
 5. **Open the Agreement tab**, pick your house rules and press **Save and accept** to see the celebration.
 6. **Tap the ⚡ Boost button** (2 free a day). A third boost opens the boost packs (+2, +4 or +8).
