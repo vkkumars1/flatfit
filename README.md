@@ -276,6 +276,7 @@ pnpm dev                    # app on http://localhost:3000
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | For photo uploads |
 | `FRONTEND_ORIGIN` | The frontend URL, so the browser is allowed to call the API |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Optional. Without them payments run in mock mode |
+| `DEMO_USERS` | Optional. `all` (default): everyone sees demo flatmates. A comma list of emails: only those accounts get demo flatmates and planned matches, everyone else sees real people only |
 | `GOOGLE_CLIENT_ID` | Optional. Google OAuth client id (the frontend uses `NEXT_PUBLIC_GOOGLE_CLIENT_ID`) |
 | `ANTHROPIC_API_KEY` | Optional. Lets demo flatmates reply with Claude |
 
