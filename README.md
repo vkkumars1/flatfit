@@ -36,17 +36,18 @@ What to try:
 
 1. **Sign up** and finish the short profile. You can skip the photo step.
 2. **Swipe** on the Discover page. Drag the card, or use the buttons.
-3. **Keep swiping for about a minute.** Your next right swipe on a demo flatmate becomes a match, and they message you first.
+3. **Make two swipes.** Your 2nd swipe brings a demo match (then every 10th), a red dot lights up on Matches, and they message you first.
 4. **Chat with them.** Ask anything about the flat, rent, schedule or work. Write in English or Hinglish and they reply in the same language.
 5. **Open the Agreement tab**, pick your house rules and press **Save and accept** to see the celebration.
-6. **Use all 10 free swipes** to see the upgrade screen. Payments run in Razorpay test mode, so no real money moves. Pay with UPI `success@razorpay`, or the Indian test card `4100 2800 0000 1007` (any future date, any CVV, OTP `1234`). The swipes are added the moment the payment succeeds.
-7. **Open the app on two phones** with two new accounts in the same city. Each person shows up in the other's deck right away, and a mutual like matches you on both phones at once.
+6. **Tap the ⚡ Boost button** (2 free a day). A third boost opens the boost packs (+2, +4 or +8).
+7. **Use all 10 free swipes** to see the upgrade screen. Payments run in Razorpay test mode, so no real money moves. Pay with UPI `success@razorpay`, or the Indian test card `4100 2800 0000 1007` (any future date, any CVV, OTP `1234`). The swipes are added the moment the payment succeeds.
+8. **Open the app on two phones** with two new accounts of the same gender in the same city. Each person shows up in the other's deck right away. Like or boost the other one and their phone shows a live "Match request" pop-up; Accept puts you both in Matches, ready to chat.
 
 ---
 
 ## Features
 
-- **Email sign up and login** that stays logged in after refresh, until you press Log out.
+- **Email or Continue with Google** sign in that stays logged in after refresh, until you press Log out. The welcome screen greets you by first name.
 - **10 step onboarding** with autosave, so you never lose progress.
 - **Swipe deck** with smooth drag gestures, sounds and a match popup.
 - **Same gender matching**: men see men, women see women.
@@ -56,7 +57,9 @@ What to try:
 - **Demo flatmates** who chat like real people, in English or Hinglish, about rent, deposit, flat details, office, schedule, food, pets and more.
 - **House rules agreement** that both people accept, with a celebration screen when it is signed.
 - **Block and unblock** that works instantly on both phones.
-- **Free plan limit** of 10 swipes in any 24 hours, with an upgrade sheet and Razorpay checkout.
+- **Free plan limit** of 10 swipes in any 24 hours, then a Swipe Pack (+40 swipes, ₹199) or Unlimited (30 days, ₹299) through Razorpay. The deck always holds at least as many people as you have swipes.
+- **Boosts**: 2 free a day. A boost puts you first in their deck with a "Boosted you" badge and pings them live. Boost packs of 2, 4 or 8 (₹49, ₹89, ₹149).
+- **Live match requests**: liking or boosting someone who is online pops up an Accept / Decline card on their phone.
 - **Profile photos** uploaded straight to Supabase Storage. People without a photo get a friendly cartoon avatar.
 - **Mobile first design** tested on small Android screens (360px) and iPhones.
 
@@ -71,7 +74,7 @@ What to try:
 | Database | PostgreSQL on Supabase, Prisma ORM |
 | File storage | Supabase Storage (signed upload links) |
 | Payments | Razorpay (with a mock mode for demos) |
-| Testing | Vitest (77 tests), ESLint, GitHub Actions |
+| Testing | Vitest (106 tests), ESLint, GitHub Actions |
 | Hosting | Vercel (frontend), Render (backend) |
 
 ---
@@ -142,7 +145,7 @@ Each factor gives a score between 0 and 1. The weighted total is the percentage 
 
 **Demo flatmates.** Each demo flatmate has a fixed life story: job, company, office area, commute, hometown, budget, schedule and habits, and the flat if they have one. Their replies come from a small rule based engine that understands around 45 kinds of questions in English and Hinglish, uses the right Hindi verb forms for their gender, asks a question back, and never repeats itself. If an `ANTHROPIC_API_KEY` is set on the server, replies are written by Claude using the same facts, and the rule engine is the fallback.
 
-**Free swipe limit.** Free users get 10 swipes in any rolling 24 hours. Each swipe frees up again exactly 24 hours after it was used. Paid plans are unlimited.
+**Free swipe limit.** Free users get 10 swipes and 2 boosts in any rolling 24 hours. Each one frees up again exactly 24 hours after it was used. Bought swipes and boosts never expire.
 
 ---
 
@@ -154,12 +157,14 @@ All endpoints are listed in the [Swagger docs](https://flatfit-api-1.onrender.co
 |---|---|---|
 | POST | `/auth/email/signup` | Create an account |
 | POST | `/auth/email/signin` | Log in |
+| POST | `/auth/google` | Continue with Google |
 | POST | `/auth/refresh` | Get a new access token |
 | GET | `/me` | Your profile, lifestyle and settings |
 | PUT | `/me/profile`, `/me/lifestyle`, `/me/filters` | Save your profile, habits and filters |
 | POST | `/me/photos/upload-url` | Get a signed link to upload a photo |
 | GET | `/discover` | Your swipe deck |
-| POST | `/swipes` | Like or pass on someone |
+| POST | `/swipes` | Like, pass or boost someone |
+| POST | `/swipes/respond` | Accept or decline a live match request |
 | GET | `/matches` | Your matches |
 | GET, POST | `/matches/:id/messages` | Read and send chat messages |
 | GET | `/matches/:id/compatibility` | Score breakdown for a match |
@@ -204,6 +209,7 @@ pnpm dev                    # app on http://localhost:3000
 | `FRONTEND_ORIGIN` | The frontend URL, so the browser is allowed to call the API |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Optional. Without them payments run in mock mode |
 | `ANTHROPIC_API_KEY` | Optional. Lets demo flatmates reply with Claude |
+| `GOOGLE_CLIENT_ID` | Optional. Turns on Continue with Google (the frontend uses `NEXT_PUBLIC_GOOGLE_CLIENT_ID`) |
 
 ---
 
@@ -213,7 +219,7 @@ pnpm dev                    # app on http://localhost:3000
 cd backend
 npm run lint        # ESLint
 npm run typecheck   # TypeScript
-npm test            # 77 unit tests
+npm test            # 106 unit tests
 ```
 
 GitHub Actions runs lint, type check, tests and a security audit for the backend, and a type check and production build for the frontend, on every push.
