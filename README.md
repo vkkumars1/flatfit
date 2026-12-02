@@ -106,7 +106,7 @@ Use email or **Continue with Google** to see the full new user journey.
 | Unlimited | ₹299 | Unlimited swipes for 30 days |
 | Boost packs | ₹49 / ₹89 / ₹149 | +2 / +4 / +8 boosts |
 
-A boost puts you first in the other person's deck with a "Boosted you" badge and pings them live.
+A boost puts you at the top of the other person's deck with a "Boosted you" badge and pings them live.
 
 ### Demo flatmates
 - Each one has a fixed life story: job, company, office, local area, commute, hometown, budget and habits.
@@ -191,7 +191,7 @@ flatfit/
 | Budget overlap | 15 |
 | Pets, diet and cooking | 10 |
 
-**The swipe deck.** The server picks people in your city (or your saved filter city), of the same gender, inside your budget, who you have not swiped, blocked, or been blocked by. People who boosted or liked you come first, then real people mixed with demo flatmates. If a city is short of people, more demo flatmates are created so the deck always covers your swipes.
+**The swipe deck.** The server picks people in your city (or your saved filter city), of the same gender, inside your budget, who you have not swiped, blocked, or been blocked by. Real people always come before demo flatmates: first anyone who boosted or liked you, then the newest sign-ups. Demo flatmates fill the rest of the deck. If a city is short of people, more demo flatmates are created so the deck always covers your swipes.
 
 **Limits.** Free users get 10 swipes and 2 boosts in any rolling 24 hours. Each one frees up exactly 24 hours after it was used. Bought swipes and boosts never expire. The counter on screen drops the moment you swipe, and the server's answer then sets the exact number.
 
