@@ -169,7 +169,7 @@ flatfit/
 │   ├── tests/                Unit tests
 │   ├── scripts/              Demo accounts, data clean up and smoke tests
 │   └── docs/                 API reference and OpenAPI spec
-└── .github/workflows/        CI and a daily keep alive job
+└── .github/workflows/        CI and a keep alive job (every 5 minutes)
 ```
 
 ---
@@ -306,7 +306,7 @@ GitHub Actions runs lint, type check, tests and a security audit for the backend
 |---|---|---|
 | Frontend | Vercel | Needs `NEXT_PUBLIC_API_URL` set to the API address |
 | Backend | Render | Database migrations run automatically on every deploy |
-| Keep alive | GitHub Actions | Runs once a day: wakes the API, checks the database (so the free Supabase project never pauses) and loads the frontend |
+| Keep alive | GitHub Actions | Runs every 5 minutes: pings the API so the free Render server never sleeps, checks the database (so the free Supabase project never pauses) and loads the frontend. A failed run emails the owner, so it doubles as an uptime alert |
 
 ---
 
