@@ -93,7 +93,7 @@ Use email or **Continue with Google** to see the full new user journey.
 - Chat with typing indicator and read receipts.
 - A new person in your city appears in your deck without a reload.
 - Match requests shown as a swipeable stack: swipe right to accept, left to decline. They arrive live, and requests that came in while you were away are waiting when you open the app.
-- Email alerts (Resend) when someone wants to match with you and when a match is made.
+- Email alerts (Brevo or Resend) when someone wants to match with you and when a match is made.
 - Real people always come first in the deck, newest sign-up on top. Demo flatmates fill the rest.
 - House rules agreement: rule changes show on the other phone at once, and both phones celebrate when both accept.
 - Block and unblock that works instantly on both phones.
@@ -107,6 +107,11 @@ Use email or **Continue with Google** to see the full new user journey.
 | Boost packs | ₹49 / ₹89 / ₹149 | +2 / +4 / +8 boosts |
 
 A boost puts you at the top of the other person's deck with a "Boosted you" badge and pings them live.
+
+### Search engines (SEO)
+- A public guide page for each of the 15 cities (`/flatmates/gurugram` and so on) with areas, work hubs, rent and common questions.
+- `sitemap.xml` and `robots.txt`; pages that need a login are kept out of search results.
+- Titles, descriptions, canonical links, a link preview image and schema.org data for search engines.
 
 ### Demo flatmates
 - Each one has a fixed life story: job, company, office, local area, commute, hometown, budget and habits.
@@ -124,7 +129,7 @@ A boost puts you at the top of the other person's deck with a "Boosted you" badg
 | File storage | Supabase Storage (signed upload links) |
 | Auth | JWT access and refresh tokens, Google Identity Services |
 | Payments | Razorpay (with a mock mode for demos) |
-| Testing | Vitest (114 tests), ESLint, GitHub Actions |
+| Testing | Vitest (115 tests), ESLint, GitHub Actions |
 | Hosting | Vercel (frontend), Render (backend) |
 
 ---
@@ -279,8 +284,11 @@ pnpm dev                    # app on http://localhost:3000
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | For photo uploads |
 | `FRONTEND_ORIGIN` | The frontend URL, so the browser is allowed to call the API |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Optional. Without them payments run in mock mode |
-| `RESEND_API_KEY` | Optional. Resend API key for email alerts. Without it no emails are sent |
+| `BREVO_API_KEY` | Optional. Brevo API key for email alerts (free, only needs a verified sender address) |
+| `RESEND_API_KEY` | Optional. Resend API key, used when no Brevo key is set. With neither key no emails are sent |
 | `EMAIL_FROM` | Optional. Sender shown on emails, for example `FlatFit <hello@yourdomain.com>` |
+| `NEXT_PUBLIC_SITE_URL` | Frontend, optional. The public site address used in the sitemap and link previews |
+| `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` | Frontend, optional. The code from Google Search Console |
 | `DEMO_USERS` | Optional. `all` (default): everyone sees demo flatmates. A comma list of emails: only those accounts get demo flatmates and planned matches, everyone else sees real people only |
 | `GOOGLE_CLIENT_ID` | Optional. Google OAuth client id (the frontend uses `NEXT_PUBLIC_GOOGLE_CLIENT_ID`) |
 | `ANTHROPIC_API_KEY` | Optional. Lets demo flatmates reply with Claude |
@@ -293,7 +301,7 @@ pnpm dev                    # app on http://localhost:3000
 cd backend
 npm run lint        # ESLint
 npm run typecheck   # TypeScript
-npm test            # 114 unit tests
+npm test            # 115 unit tests
 ```
 
 GitHub Actions runs lint, type check, tests and a security audit for the backend, and a type check and production build for the frontend, on every push.
