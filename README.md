@@ -78,7 +78,11 @@ Use email or **Continue with Google** to see the full new user journey.
 ### Account and security
 - Email sign up and login, or **Continue with Google**.
 - You stay logged in after a refresh until you press Log out. A normal refresh is quiet; "Restoring your session" only shows after a long break.
-- No page or API route works without a login (only sign in, health and the signed payment webhook are open). Logout ends the session on the server, disconnects live updates, and wipes cookies and storage in every open tab.
+- **Forgot password** emails a one-time reset link (dies once used, logs out every device). New email accounts get a **confirm your email** link.
+- **Account takeover guard:** if someone signs up with your email first, your first Google sign in removes their password and logs them out.
+- **Report** someone from a chat (also blocks them) and **Delete account** from your profile.
+- **Install it like an app:** Add to Home Screen on iPhone, or Install on Android and Chrome.
+- No page or API route works without a login (only sign in, password reset links, health and the signed payment webhook are open). Logout ends the session on the server, disconnects live updates, and wipes cookies and storage in every open tab.
 
 ### Finding flatmates
 - 10 step onboarding with autosave, so you never lose progress.
@@ -117,6 +121,7 @@ A boost puts you at the top of the other person's deck with a "Boosted you" badg
 - Titles, descriptions, canonical links, a link preview image and schema.org data for search engines.
 
 ### Demo flatmates
+- Every sample profile carries a **Demo** badge, and real people always come before them in the deck.
 - Each one has a fixed life story: job, company, office, local area, commute, hometown, budget and habits.
 - They chat like real people in English or Hinglish and ask real questions back about the flat, hobbies and the area.
 
@@ -132,7 +137,7 @@ A boost puts you at the top of the other person's deck with a "Boosted you" badg
 | File storage | Supabase Storage (signed upload links) |
 | Auth | JWT access and refresh tokens, Google Identity Services |
 | Payments | Razorpay (with a mock mode for demos) |
-| Testing | Vitest (118 tests), ESLint, GitHub Actions |
+| Testing | Vitest (125 tests), ESLint, GitHub Actions |
 | Hosting | Vercel (frontend), Render (backend) |
 
 ---
@@ -307,7 +312,7 @@ pnpm dev                    # app on http://localhost:3000
 cd backend
 npm run lint        # ESLint
 npm run typecheck   # TypeScript
-npm test            # 118 unit tests
+npm test            # 125 unit tests
 ```
 
 GitHub Actions runs lint, type check, tests and a security audit for the backend, and a type check and production build for the frontend, on every push.
