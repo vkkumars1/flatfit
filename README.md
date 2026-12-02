@@ -107,6 +107,9 @@ Use email or **Continue with Google** to see the full new user journey.
 | Boost packs | ₹49 / ₹89 / ₹149 | +2 / +4 / +8 boosts |
 
 A boost puts you at the top of the other person's deck with a "Boosted you" badge and pings them live.
+- **Test and live payments side by side.** Demo accounts always pay with Razorpay test details, so the checkout can be shown without real money. Once live keys are set, everyone else pays real money. The server picks the mode from the account, saves it on the order, and checks each payment with the keys of that order's own mode, so a test payment can never confirm a live order.
+- People who pay real money never spend a bought swipe or boost on a demo flatmate.
+- Refund, shipping and contact pages for payment provider checks.
 
 ### Search engines (SEO)
 - A public guide page for each of the 15 cities (`/flatmates/gurugram` and so on) with areas, work hubs, rent and common questions.
@@ -129,7 +132,7 @@ A boost puts you at the top of the other person's deck with a "Boosted you" badg
 | File storage | Supabase Storage (signed upload links) |
 | Auth | JWT access and refresh tokens, Google Identity Services |
 | Payments | Razorpay (with a mock mode for demos) |
-| Testing | Vitest (115 tests), ESLint, GitHub Actions |
+| Testing | Vitest (118 tests), ESLint, GitHub Actions |
 | Hosting | Vercel (frontend), Render (backend) |
 
 ---
@@ -246,6 +249,7 @@ All endpoints are listed in the [Swagger docs](https://flatfit-api-1.onrender.co
 | GET | `/matches/:id/compatibility` | Score breakdown for a match |
 | POST, PUT | `/matches/:id/agreement`, `/agreements/:id/accept` | House rules agreement |
 | POST, DELETE | `/blocks`, `/blocks/:userId` | Block and unblock |
+| GET | `/payments/mode` | Whether this account pays in test mode or with real money |
 | POST | `/payments/order`, `/payments/verify` | Buy a plan or boost pack with Razorpay |
 
 ---
@@ -283,7 +287,9 @@ pnpm dev                    # app on http://localhost:3000
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | Long random strings used to sign tokens |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | For photo uploads |
 | `FRONTEND_ORIGIN` | The frontend URL, so the browser is allowed to call the API |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Optional. Without them payments run in mock mode |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Optional. The Razorpay test keys. Without them payments run in mock mode |
+| `RAZORPAY_LIVE_KEY_ID`, `RAZORPAY_LIVE_KEY_SECRET`, `RAZORPAY_LIVE_WEBHOOK_SECRET` | Optional. The Razorpay live keys. Real payments switch on when the first two are set |
+| `TEST_PAYMENT_USERS` | Optional. Comma list of emails that always pay in test mode. The demo accounts are always included |
 | `BREVO_API_KEY` | Optional. Brevo API key for email alerts (free, only needs a verified sender address) |
 | `RESEND_API_KEY` | Optional. Resend API key, used when no Brevo key is set. With neither key no emails are sent |
 | `EMAIL_FROM` | Optional. Sender shown on emails, for example `FlatFit <hello@yourdomain.com>` |
@@ -301,7 +307,7 @@ pnpm dev                    # app on http://localhost:3000
 cd backend
 npm run lint        # ESLint
 npm run typecheck   # TypeScript
-npm test            # 115 unit tests
+npm test            # 118 unit tests
 ```
 
 GitHub Actions runs lint, type check, tests and a security audit for the backend, and a type check and production build for the frontend, on every push.
