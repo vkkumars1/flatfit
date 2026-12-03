@@ -13,13 +13,14 @@ FlatFit is a full stack web app for finding flatmates in Indian cities. You buil
 5. [Architecture](#architecture)
 6. [Project structure](#project-structure)
 7. [How the main parts work](#how-the-main-parts-work)
-8. [Install app and notifications](#install-app-and-notifications)
-9. [Real time events](#real-time-events)
-10. [API overview](#api-overview)
-11. [Run it on your computer](#run-it-on-your-computer)
-12. [Tests and checks](#tests-and-checks)
-13. [Deployment](#deployment)
-14. [Author](#author)
+8. [Sign up, log in and greetings](#sign-up-log-in-and-greetings)
+9. [Install app and notifications](#install-app-and-notifications)
+10. [Real time events](#real-time-events)
+11. [API overview](#api-overview)
+12. [Run it on your computer](#run-it-on-your-computer)
+13. [Tests and checks](#tests-and-checks)
+14. [Deployment](#deployment)
+15. [Author](#author)
 
 ---
 
@@ -61,7 +62,7 @@ Use email or **Continue with Google** to see the full new user journey.
 
 | Step | What to do | What you will see |
 |---|---|---|
-| 1 | Sign up and finish the short profile (the photo step can be skipped) | A welcome screen with your first name |
+| 1 | Sign up, tap **Sign in** on the "Signed up successfully" popup, log in, then finish the short profile (the photo step can be skipped) | "You're in" with your first name the first time, "Welcome back" on later logins |
 | 2 | Swipe on Discover: drag the card or use the buttons | The swipe counter goes down by one on every swipe |
 | 3 | Make 3 or 4 swipes | A demo match pops up, a red dot lights up on Matches, and they message you first |
 | 4 | Chat with them in English or Hinglish | Replies about rent, the flat, work and the area, in your language |
@@ -77,7 +78,7 @@ Use email or **Continue with Google** to see the full new user journey.
 ## Features
 
 ### Account and security
-- Email sign up and login, or **Continue with Google**.
+- Email sign up (then a "Signed up successfully" popup and log in), or **Continue with Google**. First login says "You're in", later ones say "Welcome back", both with a good morning/afternoon/evening greeting.
 - You stay logged in after a refresh until you press Log out. A normal refresh is quiet; "Restoring your session" only shows after a long break.
 - **Forgot password** emails a one-time reset link (dies once used, logs out every device). New email accounts get a **confirm your email** link.
 - **Account takeover guard:** if someone signs up with your email first, your first Google sign in removes their password and logs them out.
@@ -216,6 +217,48 @@ flatfit/
 
 **Demo flatmates.** Replies come from a small rule based engine that understands around 45 kinds of questions in English and Hinglish, uses the right Hindi verb forms for their gender, asks a question back, and never repeats itself. If an `ANTHROPIC_API_KEY` is set on the server, replies are written by Claude using the same facts, and the rule engine is the fallback.
 
+## Sign up, log in and greetings
+
+**One line for an interview:** "Sign up only creates the account. The person then logs in, and the server tells the app if this is their first ever login, so a new user sees *You're in* and a returning user sees *Welcome back*, both with a time of day greeting."
+
+| Step | What the person sees | What happens behind it |
+|---|---|---|
+| 1. Sign up | Name, email, password, then **Create account** (button shows a spinner) | `POST /auth/email/signup` saves the account. No tokens, no session. A confirm email link is sent. |
+| 2. Popup | **Signed up successfully** with a **Sign in** button | Nothing is stored in the browser yet. |
+| 3. Sign in | The log in form, email already filled. Spinner on **Log in** | `POST /auth/email/signin` checks the password and returns tokens plus `isNewUser`. |
+| 4a. First login | "Good morning · a new chapter. **You're in, Asha.**" | `lastLoginAt` was empty, so `isNewUser = true`. It is saved now. |
+| 4b. Every later login | "Good evening · good to see you again. **Welcome back, Asha.**" | `lastLoginAt` already had a date, so `isNewUser = false`. |
+
+```mermaid
+sequenceDiagram
+    actor U as Person
+    participant W as Website (Next.js)
+    participant A as API (Express)
+    participant D as Database
+    U->>W: Fill sign up form, tap Create account
+    W->>A: POST /auth/email/signup
+    A->>D: Create user (lastLoginAt = empty)
+    A-->>W: 201 user only, no tokens
+    W-->>U: Popup "Signed up successfully" + Sign in button
+    U->>W: Tap Sign in, type password, tap Log in
+    W->>A: POST /auth/email/signin
+    A->>D: Read lastLoginAt, then set it to now
+    A-->>W: tokens + isNewUser (true if lastLoginAt was empty)
+    alt first login
+        W-->>U: "Good morning! You're in, Asha."
+    else returned
+        W-->>U: "Good evening! Welcome back, Asha."
+    end
+```
+
+**Google works the same way:** a brand new Google account, or an account that never logged in before, gets *You're in*. Everyone else gets *Welcome back*.
+
+**The log in card itself never says "Welcome back".** It says "Log in to Flatfit", because we do not know who you are until the password is checked.
+
+**Loaders.** Every button that waits on the server shows a small spinning ring and a "doing it" label: Create account, Log in, Forgot password, Pay, Apply filters, Accept or Decline a request, Block, Unblock, Report, Delete account, Send confirm link, onboarding Next, and Turn on notifications. The button is disabled while it waits, so a double tap cannot send twice.
+
+**Why no auto login after sign up?** It confirms to the person that the account was made, makes them type the password once more (catches typos early), and keeps one single place, the log in, where every session starts.
+
 ---
 
 ## Install app and notifications
@@ -321,8 +364,8 @@ All endpoints are listed in the [Swagger docs](https://flatfit-api-1.onrender.co
 
 | Method | Path | What it does |
 |---|---|---|
-| POST | `/auth/email/signup` | Create an account |
-| POST | `/auth/email/signin` | Log in |
+| POST | `/auth/email/signup` | Create an account (no session; log in next) |
+| POST | `/auth/email/signin` | Log in (returns `isNewUser` for the greeting) |
 | POST | `/auth/google` | Continue with Google |
 | POST | `/auth/refresh` | Get a new access token |
 | POST | `/auth/logout` | End the session everywhere |
