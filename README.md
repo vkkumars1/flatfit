@@ -81,7 +81,8 @@ Use email or **Continue with Google** to see the full new user journey.
 - **Forgot password** emails a one-time reset link (dies once used, logs out every device). New email accounts get a **confirm your email** link.
 - **Account takeover guard:** if someone signs up with your email first, your first Google sign in removes their password and logs them out.
 - **Report** someone from a chat (also blocks them) and **Delete account** from your profile.
-- **Install it like an app:** Add to Home Screen on iPhone, or Install on Android and Chrome.
+- **Install it like an app:** a banner with the logo offers Install on Android and Chrome, and shows the Share → Add to Home Screen steps on iPhone.
+- **Phone notifications** (Web Push): a like, a match, a message while the app is closed, and one friendly nudge a day (10 am to 9 pm India time). Logout turns them off on that device.
 - No page or API route works without a login (only sign in, password reset links, health and the signed payment webhook are open). Logout ends the session on the server, disconnects live updates, and wipes cookies and storage in every open tab.
 
 ### Finding flatmates
@@ -137,7 +138,7 @@ A boost puts you at the top of the other person's deck with a "Boosted you" badg
 | File storage | Supabase Storage (signed upload links) |
 | Auth | JWT access and refresh tokens, Google Identity Services |
 | Payments | Razorpay (with a mock mode for demos) |
-| Testing | Vitest (125 tests), ESLint, GitHub Actions |
+| Testing | Vitest (130 tests), ESLint, GitHub Actions |
 | Hosting | Vercel (frontend), Render (backend) |
 
 ---
@@ -312,7 +313,7 @@ pnpm dev                    # app on http://localhost:3000
 cd backend
 npm run lint        # ESLint
 npm run typecheck   # TypeScript
-npm test            # 125 unit tests
+npm test            # 130 unit tests
 ```
 
 GitHub Actions runs lint, type check, tests and a security audit for the backend, and a type check and production build for the frontend, on every push.
