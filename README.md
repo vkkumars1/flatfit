@@ -13,12 +13,13 @@ FlatFit is a full stack web app for finding flatmates in Indian cities. You buil
 5. [Architecture](#architecture)
 6. [Project structure](#project-structure)
 7. [How the main parts work](#how-the-main-parts-work)
-8. [Real time events](#real-time-events)
-9. [API overview](#api-overview)
-10. [Run it on your computer](#run-it-on-your-computer)
-11. [Tests and checks](#tests-and-checks)
-12. [Deployment](#deployment)
-13. [Author](#author)
+8. [Install app and notifications](#install-app-and-notifications)
+9. [Real time events](#real-time-events)
+10. [API overview](#api-overview)
+11. [Run it on your computer](#run-it-on-your-computer)
+12. [Tests and checks](#tests-and-checks)
+13. [Deployment](#deployment)
+14. [Author](#author)
 
 ---
 
@@ -156,6 +157,8 @@ flowchart LR
   API -->|create signed upload link| Storage
   API -->|orders and payment check| Razorpay
   API -->|check ID token| Google
+  API -->|signed notifications| Push[Push service: Google or Apple]
+  Push -->|likes, matches, messages| User
 ```
 
 ---
@@ -212,6 +215,86 @@ flatfit/
 **Fast reloads.** Each tab keeps a small copy of your deck and counters in session storage, so a refresh shows them at once while fresh data loads. It is cleared when the tab closes or you log out.
 
 **Demo flatmates.** Replies come from a small rule based engine that understands around 45 kinds of questions in English and Hinglish, uses the right Hindi verb forms for their gender, asks a question back, and never repeats itself. If an `ANTHROPIC_API_KEY` is set on the server, replies are written by Claude using the same facts, and the rule engine is the fallback.
+
+---
+
+## Install app and notifications
+
+FlatFit is a **PWA (Progressive Web App)**: the same website can be installed on a phone like an app, and it can send notifications like Zomato or Swiggy. No Play Store or App Store needed.
+
+### In one line (for interviews)
+
+> "The site has a web manifest and a service worker, so phones can install it. For notifications I use the Web Push standard: the browser gives me a subscription, I save it in Postgres, and my Express server signs each notification with VAPID keys and sends it through the browser's own push service (Google for Chrome, Apple for Safari). The service worker shows it, even when the app is closed."
+
+### The 4 pieces
+
+| Piece | File | What it does |
+|---|---|---|
+| Manifest | `frontend/app/manifest.ts` | App name, logo, colours, opens full screen. This makes "Install" possible. |
+| Service worker | `frontend/public/sw.js` | A small script the browser keeps running in the background. It receives a push and shows the notification, and opens the right page when tapped. |
+| Prompts | `frontend/components/app-prompts.tsx` | The "Get the FlatFit app" banner and the "Don't miss a match 🔔" card. |
+| Push service | `backend/src/services/push.ts` | Saves devices, sends likes, matches, messages and a daily nudge. |
+
+### How "Install app" works
+
+```mermaid
+flowchart TD
+  A[Someone opens the website] --> B{Which phone?}
+  B -->|Android or Chrome| C[Browser fires 'beforeinstallprompt']
+  C --> D[We show our banner with the logo]
+  D -->|taps Install app| E[Browser's real install dialog]
+  B -->|iPhone Safari| F[We show: tap Share, then Add to Home Screen]
+  E --> G[FlatFit icon on the home screen, opens full screen]
+  F --> G
+  D -->|closes it| H[Hidden for 3 days]
+```
+
+### How a notification travels
+
+```mermaid
+sequenceDiagram
+  participant P as Phone (FlatFit app)
+  participant API as Express API
+  participant DB as Postgres
+  participant PS as Push service (Google / Apple)
+  Note over P: 1. Turn on
+  P->>P: Ask permission (Allow)
+  P->>PS: Subscribe with our PUBLIC key
+  PS-->>P: Subscription (a unique URL + keys)
+  P->>API: POST /push/subscribe
+  API->>DB: Save in PushSub table
+  Note over API: 2. Something happens (like, match, message)
+  API->>API: Sign with our PRIVATE key (VAPID) and encrypt
+  API->>PS: Send to the saved URL
+  PS->>P: Delivers, even if the app is closed
+  P->>P: Service worker shows "It's a match with Priya! 🎉"
+  P->>P: Tap opens /matches
+```
+
+### When notifications are sent
+
+| Event | Example | Rule |
+|---|---|---|
+| Someone likes you | "Priya wants to be your flatmate 👀" | At most one per 10 minutes |
+| A match | "It's a match with Priya! 🎉" | At most one per 10 minutes |
+| A chat message | "Priya sent you a message 💬" | Only when the app is closed |
+| Daily nudge | "Chai + swipes = perfect break ☕" | Once a day, 10 am to 9 pm India time |
+
+### Safety and privacy
+
+- Push needs a login: every `/push` route uses `requireAuth`.
+- The private VAPID key lives only on the server (Render settings), never in the code.
+- Logout unsubscribes the device, so the next person on that phone never sees the old account's notifications.
+- When a phone turns notifications off, the push service answers `410 Gone` and we delete that device.
+- Deleting the account deletes all its devices (database cascade).
+
+### Likely interview questions
+
+- **Why not a native app?** One codebase, no store approval, instant updates, free. A PWA covers install and notifications, which is what we needed.
+- **What is VAPID?** A key pair that proves the notification really comes from our server. The browser gets the public key; only our server has the private key.
+- **Why a service worker?** Notifications must show when the app is closed. Only a service worker runs in the background.
+- **iPhone?** Works on iOS 16.4+, but only after the app is added to the Home Screen. That is an Apple rule.
+- **How do you avoid spam?** Quiet periods, messages only when you're away, one nudge a day, and never at night.
 
 ---
 
